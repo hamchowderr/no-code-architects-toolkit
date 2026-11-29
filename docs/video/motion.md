@@ -26,9 +26,9 @@ A brand's own whoosh or sound logo goes in as `sound_url`, on a sound effect or 
 
 The file can be any sound or video file FFmpeg reads. A file with no sound in it is refused.
 
-### Designs of lower thirds, titles, chapters, follow cards and quotes
+### Designs of lower thirds, titles, chapters, follow cards, quotes and the logo
 
-`design` changes how a lower third, title, chapter, follow card or quote is laid out. The colours, font and weight still come from `style`. Leave it out for the first design in each list.
+`design` changes how a lower third, title, chapter, follow card, quote or logo is laid out. The colours, font and weight still come from `style`. Leave it out for the first design in each list.
 
 | `type` | `design` |
 |---|---|
@@ -37,6 +37,7 @@ The file can be any sound or video file FFmpeg reads. A file with no sound in it
 | `chapter` | `band` (a band of the accent colour across the frame), `corner` (a small accent card low on the left), `line` (a thin accent line under the words) |
 | `follow` | `card` (a white card with an accent button), `dark` (a dark card), `pill` (a small rounded pill with the handle and button), `full` (an end screen: the whole frame dark, the handle, line and button big in the middle) |
 | `quote` | `card` (a dark box), `big` (large serif words with no box), `accent` (a box in the accent colour), `line` (an accent line down the left, no box) |
+| `logo` | `corner` (small, top right), `sting` (an opening: the logo alone over the whole frame, with a line in the accent colour under it), `center` (big in the middle over the video) |
 
 A design a type does not have is refused.
 

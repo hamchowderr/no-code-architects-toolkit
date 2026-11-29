@@ -94,6 +94,12 @@ def test_follow_cards_and_quotes_take_their_designs_too():
         mo.plan([{"type": "quote", "start": 1, "title": "x", "design": "full"}], [], 10)
 
 
+def test_a_logo_can_open_the_video_as_a_sting():
+    pieces, _ = mo.plan([{"type": "logo", "start": 0, "duration": 2.5, "image": "https://x.example/l.png", "design": "sting"}], [], 30)
+    html = sheet_html(pieces, 1080, 1920, {}, 30)
+    assert "p-logo d-sting" in html and ".p-logo.d-sting{" in html and "@keyframes sting" in html
+
+
 def test_a_design_a_piece_does_not_have_is_refused():
     for raw in (
         {"type": "title", "start": 1, "title": "Hi", "design": "news"},
@@ -101,7 +107,7 @@ def test_a_design_a_piece_does_not_have_is_refused():
     ):
         with pytest.raises(mo.MotionError, match="design is one of"):
             mo.plan([raw], [], 10)
-    assert set(DESIGNS) == {"lower_third", "title", "chapter", "follow", "quote"}
+    assert set(DESIGNS) == {"lower_third", "title", "chapter", "follow", "quote", "logo"}
 
 
 def test_lengths_are_kept_between_shortest_and_longest_and_inside_the_video():

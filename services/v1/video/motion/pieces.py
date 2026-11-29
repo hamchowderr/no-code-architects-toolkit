@@ -84,6 +84,7 @@ DESIGNS = {
     "chapter": ("band", "corner", "line"),
     "follow": ("card", "dark", "pill", "full"),
     "quote": ("card", "big", "accent", "line"),
+    "logo": ("corner", "sting", "center"),
 }
 
 # Font used when the request names none.
@@ -604,4 +605,11 @@ html,body{overflow:hidden;background:transparent}
 .p-quote.d-line .qt{background:none;border-radius:0;border-left:calc(var(--u)*1) solid var(--accent);padding:calc(var(--u)*.6) 0 calc(var(--u)*.6) calc(var(--u)*3)}
 .p-quote.d-line .qt-mark{display:none}
 .p-quote.d-line .qt-text{text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.65)}
+/* Designs of the logo. "corner" is its own; "sting" opens a video on the logo alone, over
+   the whole frame; "center" shows it big in the middle over the video. */
+.p-logo.d-sting{background:var(--ink);animation:fade .35s ease-in calc(var(--t0) + var(--d) - .35s) forwards}
+.p-logo.d-sting .lg,.p-logo.d-center .lg{left:50%;top:50%;right:auto;width:calc(var(--u)*36);height:calc(var(--u)*36);margin:calc(var(--u)*-18) 0 0 calc(var(--u)*-18);transform-origin:50% 50%}
+.p-logo.d-sting .lg{animation:sting .9s cubic-bezier(.2,1.2,.3,1) calc(var(--t0) + .1s) both}
+.p-logo.d-sting::after{content:"";position:absolute;left:50%;top:calc(50% + var(--u)*22);width:calc(var(--u)*24);height:calc(var(--u)*.8);margin-left:calc(var(--u)*-12);background:var(--accent);border-radius:calc(var(--u)*1);transform-origin:50% 50%;animation:grow .6s cubic-bezier(.2,.8,.2,1) calc(var(--t0) + .5s) both}
+@keyframes sting{from{transform:scale(.6);opacity:0;filter:blur(calc(var(--u)*1.2))}to{transform:none;opacity:1;filter:none}}
 """
