@@ -33,9 +33,12 @@ YouTube's sizes are its [published recommendation](https://support.google.com/yo
 | Field | Type | Meaning |
 |---|---|---|
 | `frame_url` | string | The still to draw from. Send this or `video_url` |
-| `video_url` | string | A video to take the still from, at `second` |
-| `second` | number | When to take the still (default 0) |
+| `video_url` | string | A video to take the still from. Without `second`, the best frames are picked as [`/v1/video/thumbnail/frames`](../video/thumbnail_frames.md) does |
+| `second` | number | When to take the still |
+| `times` | array of seconds | With `video_url` and no `second`: moments to consider as well, such as best moments |
 | `layout` | string (required) | One of the layouts above |
+| `layouts` | array | More layouts; version 2 uses the first, and so on, taking turns |
+| `versions` | integer, 1 to 3 | How many versions to make, for YouTube Test & Compare (default 1). With picked frames each version gets a different frame, best first |
 | `platforms` | array (required) | One or more of the platforms above |
 | `words` | string, up to 12 words | The thumbnail's words |
 | `brand` | object | `primary`, `accent`, `text`, `background` (`#rrggbb`), `heading_font`, `body_font` (font names; ones the toolkit lacks are fetched from Google Fonts), `logo_url`, `light_logo_url` (used on dark backdrops) |
@@ -49,12 +52,13 @@ YouTube's sizes are its [published recommendation](https://support.google.com/yo
 
 ```json
 {"layout": "big_face", "images": [
-  {"platform": "youtube", "label": "YouTube", "width": 3840, "height": 2160, "url": "https://.../thumbnail_youtube.jpg",
+  {"platform": "youtube", "label": "YouTube", "width": 3840, "height": 2160, "layout": "big_face", "version": 1, "time": 26.5,
+   "url": "https://.../thumbnail_youtube.jpg",
    "boxes": {"words": {"x": 0.05, "y": 0.18, "width": 0.43, "height": 0.6}, "logo": {"x": 0.05, "y": 0.05, "width": 0.11, "height": 0.04}}}
 ]}
 ```
 
-`boxes` says where the words and logo ended up, as shares of the picture. A cut-out layout on a frame with nobody in it, or words that do not fit, answer 400 with a plain message.
+Each image also has `version`, the `layout` drawn and, when it came from the video, the `time` of its frame. `boxes` says where the words and logo ended up, as shares of the picture. When the toolkit picked the frame itself and nobody is in it, a cut-out layout is drawn as a Headline Bar instead. A cut-out layout on a frame with nobody in it, or words that do not fit, answer 400 with a plain message.
 
 ## Drawing
 

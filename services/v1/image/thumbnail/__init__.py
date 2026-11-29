@@ -121,8 +121,11 @@ def _launch(playwright):
 
 
 def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=None, logo_path=None,
-                    light_logo_path=None, text_style=None, png=False, face=None):
-    """Draws `layout` for each platform. Returns [{platform, label, width, height, jpg, png?}]."""
+                    light_logo_path=None, text_style=None, png=False, face=None, fallback_layout=None):
+    """Draws `layout` for each platform. Returns [{platform, label, width, height, layout, boxes, jpg, png?}].
+
+    `fallback_layout` is drawn instead when `layout` cuts the person out and nobody is in
+    the frame (for frames we picked ourselves, where the person had no say)."""
     check_request(layout, platforms, words)
     brand = clean_brand(brand)
     os.makedirs(work_dir, exist_ok=True)
@@ -132,6 +135,9 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
     person = None
     if layout in NEEDS_CUTOUT:
         person = cut_still(frame_path, os.path.join(work_dir, "person.png"), face=face)
+        if person is None and fallback_layout and fallback_layout not in NEEDS_CUTOUT:
+            return make_thumbnails(frame_path, work_dir, fallback_layout, platforms, words, brand, logo_path,
+                                   light_logo_path, text_style, png, face)
         if person is None:
             raise ThumbnailError(
                 f"Nobody could be found in this frame, and the {LAYOUTS[layout]} layout cuts the person out. "
@@ -168,7 +174,7 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
                         raise ThumbnailError(
                             f"The words do not fit on the {label} thumbnail, even at the smallest size. Use fewer or shorter words."
                         )
-                    out = {"platform": name, "label": label, "width": width, "height": height,
+                    out = {"platform": name, "label": label, "width": width, "height": height, "layout": layout,
                            "boxes": page.evaluate(BOXES_JS)}
                     png_path = os.path.join(work_dir, f"thumbnail_{name}.png")
                     page.screenshot(path=png_path, type="png")

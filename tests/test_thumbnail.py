@@ -328,3 +328,27 @@ def test_requests_check_their_fields(client, file_server):
         ("/v1/image/thumbnail", {"frame_url": frame, "layout": "big_face", "platforms": ["youtube"], "brand": {"primary": "red"}}),
     ]:
         assert client.post(path, json=payload, headers=headers).status_code == 400, payload
+
+
+@needs_browser
+def test_versions_use_the_best_frames_and_take_turns_with_the_layouts(client, file_server):
+    res = client.post(
+        "/v1/image/thumbnail",
+        json={"video_url": f"{file_server}/clip.mp4", "layout": "headline_bar", "layouts": ["clean_cover"],
+              "versions": 3, "platforms": ["youtube"], "words": "Who is *right*"},
+        headers={"X-API-Key": API_KEY},
+    )
+    assert res.status_code == 200, res.get_json()
+    images = res.get_json()["response"]["images"]
+    assert [i["version"] for i in images] == [1, 2, 3]
+    assert [i["layout"] for i in images] == ["headline_bar", "clean_cover", "headline_bar"]
+    times = [i["time"] for i in images]
+    assert len(set(times)) == 3  # three different frames
+
+
+@needs_browser
+def test_a_frame_we_picked_with_nobody_in_it_falls_back_to_a_headline_bar(still, tmp_path):
+    grey = str(tmp_path / "grey.jpg")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=640x360", "-frames:v", "1", grey], check=True)
+    made = thumbnail.make_thumbnails(grey, str(tmp_path / "out"), "big_face", ["youtube"], words="Hello", fallback_layout="headline_bar")
+    assert made[0]["layout"] == "headline_bar"

@@ -28,6 +28,7 @@ from services.authentication import authenticate
 from services.cloud_storage import upload_file
 from services.file_management import download_file
 from services.v1.image import thumbnail as service
+from services.v1.image.thumbnail import frames
 from services.v1.image.thumbnail.layouts import LAYOUTS
 from services.v1.video.cutout import CutoutError
 
@@ -50,6 +51,9 @@ SHARE = {"type": "number", "minimum": 0, "maximum": 1}
         "video_url": {"type": "string", "format": "uri"},
         "second": {"type": "number", "minimum": 0},
         "layout": {"type": "string", "enum": sorted(LAYOUTS)},
+        "layouts": {"type": "array", "items": {"type": "string", "enum": sorted(LAYOUTS)}, "maxItems": 3},
+        "versions": {"type": "integer", "minimum": 1, "maximum": 3},
+        "times": {"type": "array", "items": {"type": "number", "minimum": 0}, "maxItems": 50},
         "platforms": {"type": "array", "items": {"type": "string", "enum": list(service.PLATFORMS)}, "minItems": 1, "uniqueItems": True},
         "words": {"type": "string", "maxLength": 120},
         "brand": {
@@ -89,28 +93,47 @@ def thumbnail(job_id, data):
     work_dir = os.path.join(LOCAL_STORAGE_PATH, f"thumbnail_{job_id}")
     os.makedirs(work_dir, exist_ok=True)
     try:
-        if data.get("frame_url"):
-            frame = download_file(data["frame_url"], work_dir)
-        else:
-            frame = os.path.join(work_dir, "still.jpg")
-            video = download_file(data["video_url"], work_dir)
-            service.still_at(video, data.get("second", 0), frame)
         brand = dict(data.get("brand") or {})
         logo = download_file(brand.pop("logo_url"), work_dir) if brand.get("logo_url") else None
         light = download_file(brand.pop("light_logo_url"), work_dir) if brand.get("light_logo_url") else None
-        made = service.make_thumbnails(
-            frame, os.path.join(work_dir, "out"), data["layout"], data["platforms"],
-            words=data.get("words", ""), brand=brand, logo_path=logo, light_logo_path=light,
-            text_style=data.get("text_style"), png=data.get("png", False), face=data.get("face"),
-        )
+        versions = data.get("versions", 1)
+        layouts = [data["layout"], *data.get("layouts", [])]
+
+        # Each version is (still, face box, time in the video or None, picked by us?).
+        if data.get("frame_url"):
+            frame = download_file(data["frame_url"], work_dir)
+            stills = [(frame, data.get("face"), None, False)] * versions
+        else:
+            video = download_file(data["video_url"], work_dir)
+            if "second" in data:
+                frame = service.still_at(video, data["second"], os.path.join(work_dir, "still.jpg"))
+                stills = [(frame, data.get("face"), data["second"], False)] * versions
+            else:
+                picked = frames.pick_frames(video, work_dir, count=versions, times=data.get("times") or ())["frames"]
+                picked.sort(key=lambda f: -f["score"])
+                stills = [(f["path"], f["face"], f["time"], True) for f in picked]
+                while len(stills) < versions:  # a very short video: fewer good frames than versions
+                    stills.append(stills[len(stills) % len(picked)])
+
         images = []
-        for item in made:
-            entry = {k: item[k] for k in ("platform", "label", "width", "height")}
-            entry["url"] = upload_file(item["jpg"])
-            if item.get("png"):
-                entry["png_url"] = upload_file(item["png"])
-            images.append(entry)
-        logger.info(f"Job {job_id}: {data['layout']} thumbnails for {', '.join(data['platforms'])}")
+        for n, (frame, face, at, picked_by_us) in enumerate(stills, start=1):
+            layout = layouts[(n - 1) % len(layouts)]
+            made = service.make_thumbnails(
+                frame, os.path.join(work_dir, f"out_{n}"), layout, data["platforms"],
+                words=data.get("words", ""), brand=brand, logo_path=logo, light_logo_path=light,
+                text_style=data.get("text_style"), png=data.get("png", False), face=face,
+                fallback_layout="headline_bar" if picked_by_us else None,
+            )
+            for item in made:
+                entry = {k: item[k] for k in ("platform", "label", "width", "height", "layout", "boxes")}
+                entry["version"] = n
+                if at is not None:
+                    entry["time"] = at
+                entry["url"] = upload_file(item["jpg"])
+                if item.get("png"):
+                    entry["png_url"] = upload_file(item["png"])
+                images.append(entry)
+        logger.info(f"Job {job_id}: {len(stills)} version(s) of {', '.join(layouts)} for {', '.join(data['platforms'])}")
         return {"layout": data["layout"], "images": images}, ENDPOINT, 200
     except CutoutError as e:
         logger.warning(f"Job {job_id}: thumbnail refused: {e}")
