@@ -226,6 +226,16 @@ RUN python /tmp/fetch_look.py ${LOOK_MODEL_DIR}
 # Install Playwright Chromium browser as appuser
 RUN playwright install chromium
 
+# yt-dlp has to keep up with the sites it reads (YouTube changes every few weeks), so every
+# build takes its newest release here. The build passes a new YTDLP_REFRESH each time, which
+# reruns only this small step and leaves the layers above cached.
+USER root
+ARG YTDLP_REFRESH=none
+RUN echo "yt-dlp refresh ${YTDLP_REFRESH}" && \
+    pip install --no-cache-dir --upgrade "yt-dlp[default,curl-cffi]" && \
+    python -c "import yt_dlp; print('yt-dlp', yt_dlp.version.__version__)"
+USER appuser
+
 # Copy the rest of the application code
 COPY . .
 

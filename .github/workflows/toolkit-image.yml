@@ -15,6 +15,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Every Monday, so yt-dlp (unpinned) keeps up with the sites it reads; YouTube changes
+  # every few weeks. A server picks the new :latest up when it is redeployed.
+  schedule:
+    - cron: "17 9 * * 1"
   workflow_dispatch:
 
 concurrency:
@@ -60,6 +64,8 @@ jobs:
           load: true
           tags: nca-toolkit:check
           cache-from: type=gha,scope=${{ matrix.cache }}
+          # New each run, so the image always gets the newest yt-dlp (see the Dockerfile).
+          build-args: YTDLP_REFRESH=${{ github.run_id }}
           cache-to: type=gha,scope=${{ matrix.cache }},mode=max
       - name: Start it and wait for the API to answer
         run: |
@@ -109,6 +115,7 @@ jobs:
           print('opencv', cv2.__version__, 'onnxruntime', onnxruntime.__version__)
           "
           docker exec toolkit node --version
+          docker exec toolkit python -c "import yt_dlp; print('yt-dlp', yt_dlp.version.__version__)"
           docker exec toolkit sh -c 'ls ~/.cache/ms-playwright'
       - name: Image size
         run: docker image inspect nca-toolkit:check --format '{{.Size}}' | awk '{ printf "%.0f MB\n", $1 / 1000000 }'
@@ -129,6 +136,8 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.cache }}
+          # New each run, so the image always gets the newest yt-dlp (see the Dockerfile).
+          build-args: YTDLP_REFRESH=${{ github.run_id }}
       - if: env.PUBLISH == 'true'
         run: |
           mkdir -p digests

@@ -34,6 +34,12 @@ The `/v1/BETA/media/download` endpoint provides a powerful interface for downloa
 | `cloud_upload` | boolean | When true (default), the downloaded media will be uploaded to cloud storage and a cloud URL will be returned. When false, the direct download URL of the media will be returned instead. |
 | `filename` | string | Where in the bucket to put the video, as a key such as `team/uploads/talk.mp4`. The ending is set to that of the file actually downloaded. Default: the video's own name at the top of the bucket. |
 
+#### Defaults
+
+With no options, the endpoint asks for yt-dlp's usual choice of file (the best picture plus the best sound, or the best single file, `bv*+ba/b`), joins them into one MP4, retries a failed download 3 times, waits at most 30 seconds for a site to answer, and names the file by the video's id. yt-dlp's warnings go to the toolkit's log. YouTube's JavaScript check is solved with the image's Node.
+
+The image is rebuilt every Monday so yt-dlp keeps up with the sites it reads; redeploy to pick it up.
+
 #### Format Options (Optional)
 
 ```json
@@ -62,7 +68,7 @@ The `/v1/BETA/media/download` endpoint provides a powerful interface for downloa
 "thumbnails": {
   "download": boolean,     // Whether to download thumbnails
   "download_all": boolean, // Whether to download all available thumbnails
-  "formats": ["string"],   // Array of thumbnail formats to download
+  "formats": ["string"],   // With convert: the picture format to convert to (the first one, e.g. "jpg")
   "convert": boolean,      // Whether to convert thumbnails
   "embed_in_audio": boolean // Whether to embed thumbnails in audio files
 }

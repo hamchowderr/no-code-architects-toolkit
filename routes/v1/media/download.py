@@ -41,6 +41,84 @@ def downloaded_file(expected, temp_dir):
     return max(written, key=os.path.getsize)
 
 
+# What every download starts from. yt-dlp's own default choice of file (best picture plus
+# best sound, or the best single file), joined into one MP4 so it plays and edits anywhere.
+DEFAULT_FORMAT = 'bv*+ba/b'
+
+
+def download_options_for(data, temp_dir):
+    """The yt-dlp options for a request, using the option names yt-dlp's Python API reads."""
+    format_options = data.get('format') or {}
+    audio_options = data.get('audio') or {}
+    thumbnail_options = data.get('thumbnails') or {}
+    subtitle_options = data.get('subtitles') or {}
+    download_options = data.get('download') or {}
+
+    opts = {
+        'format': DEFAULT_FORMAT,
+        'merge_output_format': 'mp4',
+        # Named by the video's id: titles can be long or hold characters a file can't.
+        'outtmpl': os.path.join(temp_dir, '%(id)s.%(ext)s'),
+        'quiet': True,
+        # Warnings go to the toolkit's log, so a failed download says why.
+        'logger': logger,
+        'retries': 3,
+        'fragment_retries': 3,
+        'extractor_retries': 3,
+        'socket_timeout': 30,
+    }
+    postprocessors = []
+
+    # YouTube hands out its video links only after a small JavaScript puzzle, which yt-dlp
+    # solves with a JavaScript runtime; the image has Node.
+    node = shutil.which('node')
+    if node:
+        opts['js_runtimes'] = {'node': {'path': node}}
+
+    parts = [
+        format_options.get(name)
+        for name in ('quality', 'format_id', 'resolution', 'video_codec', 'audio_codec')
+        if format_options.get(name)
+    ]
+    if parts:
+        opts['format'] = '+'.join(parts)
+
+    if audio_options.get('extract'):
+        opts['format'] = 'bestaudio/best'
+        opts.pop('merge_output_format')
+        extract = {'key': 'FFmpegExtractAudio', 'preferredcodec': audio_options.get('format') or 'best'}
+        if audio_options.get('quality'):
+            extract['preferredquality'] = str(audio_options['quality'])
+        postprocessors.append(extract)
+
+    if thumbnail_options.get('download') or thumbnail_options.get('download_all'):
+        opts['writethumbnail'] = True
+        opts['write_all_thumbnails'] = bool(thumbnail_options.get('download_all'))
+        if thumbnail_options.get('convert'):
+            target = (thumbnail_options.get('formats') or ['jpg'])[0]
+            postprocessors.append({'key': 'FFmpegThumbnailsConvertor', 'format': target})
+        if thumbnail_options.get('embed_in_audio') and audio_options.get('extract'):
+            postprocessors.append({'key': 'EmbedThumbnail'})
+
+    if subtitle_options.get('download'):
+        opts['writesubtitles'] = True
+        if subtitle_options.get('languages'):
+            opts['subtitleslangs'] = subtitle_options['languages']
+        if subtitle_options.get('format'):
+            opts['subtitlesformat'] = subtitle_options['format']
+
+    if download_options.get('max_filesize'):
+        opts['max_filesize'] = download_options['max_filesize']
+    if download_options.get('rate_limit'):
+        opts['ratelimit'] = download_options['rate_limit']
+    if download_options.get('retries'):
+        opts['retries'] = download_options['retries']
+
+    if postprocessors:
+        opts['postprocessors'] = postprocessors
+    return opts
+
+
 @v1_media_download_bp.route('/v1/BETA/media/download', methods=['POST'])
 @authenticate
 @validate_payload({
@@ -124,84 +202,18 @@ def download_media(job_id, data):
     try:
         # Create a temporary directory for downloads
         with tempfile.TemporaryDirectory() as temp_dir:
-            # Configure yt-dlp options
-            ydl_opts = {
-                'format': 'best',  # Download best quality
-                'outtmpl': os.path.join(temp_dir, '%(title)s.%(ext)s'),
-                'quiet': True,
-                'no_warnings': True,
-                'download': data.get('cloud_upload', True)
-            }
-            # YouTube now hands out its video links only after a small JavaScript puzzle.
-            # yt-dlp solves it with a JavaScript runtime; the image already has Node.
-            node = shutil.which('node')
-            if node:
-                ydl_opts['js_runtimes'] = {'node': {'path': node}}
-
-            # Add cookies if provided
+            ydl_opts = download_options_for(data, temp_dir)
+            # Cookies: a file on the server, a link to one, or the cookies.txt text itself.
             if cookie:
                 if os.path.isfile(cookie):
                     ydl_opts['cookiefile'] = cookie
                 elif urlparse(cookie).scheme in ('http', 'https'):
-                    # If cookie is a URL, download it first
                     ydl_opts['cookiefile'] = download_file(cookie, temp_dir)
                 else:
-                    # If cookie is a string, write it to a temporary file
                     cookie_file = os.path.join(temp_dir, 'cookies.txt')
                     with open(cookie_file, 'w') as f:
                         f.write(cookie)
                     ydl_opts['cookiefile'] = cookie_file
-
-            # Add format options if specified
-            if format_options:
-                format_str = []
-                if format_options.get('quality'):
-                    format_str.append(format_options['quality'])
-                if format_options.get('format_id'):
-                    format_str.append(format_options['format_id'])
-                if format_options.get('resolution'):
-                    format_str.append(format_options['resolution'])
-                if format_options.get('video_codec'):
-                    format_str.append(format_options['video_codec'])
-                if format_options.get('audio_codec'):
-                    format_str.append(format_options['audio_codec'])
-                if format_str:
-                    ydl_opts['format'] = '+'.join(format_str)
-
-            # Add audio options if specified
-            if audio_options:
-                if audio_options.get('extract'):
-                    ydl_opts['extract_audio'] = True
-                    if audio_options.get('format'):
-                        ydl_opts['audio_format'] = audio_options['format']
-                    if audio_options.get('quality'):
-                        ydl_opts['audio_quality'] = audio_options['quality']
-
-            # Add thumbnail options if specified
-            if thumbnail_options:
-                ydl_opts['writesubtitles'] = thumbnail_options.get('download', False)
-                ydl_opts['writeallsubtitles'] = thumbnail_options.get('download_all', False)
-                if thumbnail_options.get('formats'):
-                    ydl_opts['subtitleslangs'] = thumbnail_options['formats']
-                ydl_opts['convert_thumbnails'] = thumbnail_options.get('convert', False)
-                ydl_opts['embed_thumbnail_in_audio'] = thumbnail_options.get('embed_in_audio', False)
-
-            # Add subtitle options if specified
-            if subtitle_options:
-                ydl_opts['writesubtitles'] = subtitle_options.get('download', False)
-                if subtitle_options.get('languages'):
-                    ydl_opts['subtitleslangs'] = subtitle_options['languages']
-                if subtitle_options.get('format'):
-                    ydl_opts['subtitlesformat'] = subtitle_options['format']
-
-            # Add download options if specified
-            if download_options:
-                if download_options.get('max_filesize'):
-                    ydl_opts['max_filesize'] = download_options['max_filesize']
-                if download_options.get('rate_limit'):
-                    ydl_opts['limit_rate'] = download_options['rate_limit']
-                if download_options.get('retries'):
-                    ydl_opts['retries'] = download_options['retries']
 
             # Download the media
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:

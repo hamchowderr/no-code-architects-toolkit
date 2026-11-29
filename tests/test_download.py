@@ -119,3 +119,80 @@ def test_a_post_of_photos_is_said_plainly_not_a_missing_file(tmp_path):
     # A format change that altered the ending still finds the file that was written.
     (tmp_path / "Clip.mkv").write_bytes(b"x" * 10)
     assert downloaded_file(str(tmp_path / "Clip.webm"), str(tmp_path)) == str(tmp_path / "Clip.mkv")
+
+
+def test_options_default_to_one_mp4_with_retries_and_id_names(tmp_path):
+    from routes.v1.media.download import download_options_for
+
+    opts = download_options_for({"media_url": "https://example.com/v"}, str(tmp_path))
+    assert opts["format"] == "bv*+ba/b"
+    assert opts["merge_output_format"] == "mp4"
+    assert opts["outtmpl"].endswith("%(id)s.%(ext)s")
+    assert opts["retries"] == 3 and opts["socket_timeout"] == 30
+    # Warnings reach the toolkit's log instead of being hidden.
+    assert "no_warnings" not in opts and opts["logger"] is not None
+    assert "download" not in opts  # not a yt-dlp option
+
+
+def test_the_format_asked_for_wins(tmp_path):
+    from routes.v1.media.download import download_options_for
+
+    best_mp4 = "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
+    opts = download_options_for({"format": {"quality": best_mp4}}, str(tmp_path))
+    assert opts["format"] == best_mp4
+
+
+def test_audio_only_uses_yt_dlps_extract_audio_step(tmp_path):
+    from routes.v1.media.download import download_options_for
+
+    opts = download_options_for(
+        {"audio": {"extract": True, "format": "mp3", "quality": 192}}, str(tmp_path)
+    )
+    assert opts["format"] == "bestaudio/best"
+    assert "merge_output_format" not in opts
+    assert opts["postprocessors"] == [
+        {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}
+    ]
+
+
+def test_thumbnails_ask_for_thumbnails_not_subtitles(tmp_path):
+    from routes.v1.media.download import download_options_for
+
+    opts = download_options_for(
+        {"thumbnails": {"download": True, "convert": True, "formats": ["png"]}}, str(tmp_path)
+    )
+    assert opts["writethumbnail"] is True
+    assert "writesubtitles" not in opts and "subtitleslangs" not in opts
+    assert {"key": "FFmpegThumbnailsConvertor", "format": "png"} in opts["postprocessors"]
+
+
+def test_subtitles_and_limits_use_yt_dlps_names(tmp_path):
+    from routes.v1.media.download import download_options_for
+
+    opts = download_options_for(
+        {
+            "subtitles": {"download": True, "languages": ["en"], "format": "srt"},
+            "download": {"rate_limit": "1M", "max_filesize": 1000, "retries": 5},
+        },
+        str(tmp_path),
+    )
+    assert opts["writesubtitles"] is True and opts["subtitleslangs"] == ["en"]
+    assert opts["subtitlesformat"] == "srt"
+    assert opts["ratelimit"] == "1M" and opts["max_filesize"] == 1000 and opts["retries"] == 5
+
+
+def test_options_yt_dlp_does_not_know_are_never_set(tmp_path):
+    import yt_dlp
+    from routes.v1.media.download import download_options_for
+
+    opts = download_options_for(
+        {
+            "audio": {"extract": True},
+            "thumbnails": {"download": True, "convert": True, "embed_in_audio": True},
+            "subtitles": {"download": True},
+        },
+        str(tmp_path),
+    )
+    # yt-dlp accepts the options and builds its steps without complaint.
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        assert ydl.params["writethumbnail"] is True
