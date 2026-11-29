@@ -424,7 +424,8 @@ def test_a_boxed_lower_third_and_a_news_strip_are_drawn_in_their_designs(tmp_pat
     mo.render_motion(CLIP, out, str(tmp_path), request)
     pink = lambda img: (img[..., 0] > 180) & (img[..., 1] < 120) & (img[..., 2] > 60)
     boxed = frame(out, 2.0)
-    assert pink(boxed).sum() > pink(frame(CLIP, 2.0)).sum() + 20  # the name sits on an accent box
+    # Frames are read at 64x36: the accent box behind the name is about 20 of those pixels.
+    assert pink(boxed).sum() > pink(frame(CLIP, 2.0)).sum() + 10  # the name sits on an accent box
     # The news strip runs the whole width of the frame, dark, low down.
     strip = frame(out, 5.5)
     dark = strip.mean(axis=2) < 50
@@ -432,7 +433,6 @@ def test_a_boxed_lower_third_and_a_news_strip_are_drawn_in_their_designs(tmp_pat
     assert rows[len(rows) // 2:].max() > 0.9
 
 
-@pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
 @pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
 def test_a_full_end_screen_darkens_the_whole_frame_and_an_accent_quote_sits_on_the_accent(tmp_path):
     out = str(tmp_path / "out.mp4")
@@ -445,7 +445,8 @@ def test_a_full_end_screen_darkens_the_whole_frame_and_an_accent_quote_sits_on_t
     }
     mo.render_motion(CLIP, out, str(tmp_path), request)
     pink = lambda img: (img[..., 0] > 180) & (img[..., 1] < 120) & (img[..., 2] > 60)
-    assert pink(frame(out, 2.5)).sum() > pink(frame(CLIP, 2.5)).sum() + 2000  # the quote's box
+    # Frames are read at 64x36 (2,304 pixels): the quote's accent box covers about 300 of them.
+    assert pink(frame(out, 2.5)).sum() > pink(frame(CLIP, 2.5)).sum() + 200  # the quote's box
     end = frame(out, 6.5)
     assert end.mean() < frame(CLIP, 6.5).mean() * 0.6  # the end screen covers the video
 
