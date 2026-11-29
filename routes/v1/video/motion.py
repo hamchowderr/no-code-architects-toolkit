@@ -27,6 +27,7 @@ from services.cloud_storage import upload_file
 from services.file_management import download_file
 from services.v1.video import cutout
 from services.v1.video import motion as service
+from services.v1.video.motion import speaker_fx
 from services.v1.video.motion.pieces import DOODLES, LOOKS, PIECES
 
 v1_video_motion_bp = Blueprint("v1_video_motion", __name__)
@@ -122,6 +123,23 @@ SCHEMA = {
                 "additionalProperties": False,
             },
         },
+        "speaker": {
+            "type": "array",
+            "maxItems": speaker_fx.MAX_EFFECTS,
+            "items": {
+                "type": "object",
+                "properties": {
+                    **WINDOW,
+                    "style": {"type": "string", "enum": list(speaker_fx.STYLES)},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 6},
+                    "color": COLOR,
+                    "target": {"type": "string", "enum": ["room", "speaker"]},
+                    "image": {"type": "string", "format": "uri"},
+                },
+                "required": ["style", "start"],
+                "additionalProperties": False,
+            },
+        },
         "sound_volume": {"type": "number", "minimum": 0, "maximum": 2},
         "piece_sounds": {"type": "boolean"},
         "webhook_url": {"type": "string", "format": "uri"},
@@ -186,5 +204,6 @@ def catalog():
         "looks": list(LOOKS),
         "layers": ["front", "behind"],
         "doodles": list(DOODLES),
+        "speaker": {name: {"duration": speaker_fx.DEFAULT_SECONDS[name]} for name in speaker_fx.STYLES},
         "sounds": list(service.SOUNDS),
     }, 200
