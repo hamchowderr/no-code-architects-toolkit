@@ -1,0 +1,61 @@
+# Branded thumbnails (`/v1/image/thumbnail`)
+
+Only in this fork. Draws a thumbnail or cover from a still of the video, with the brand's colours, fonts and logo, once for each platform asked for. Pick the still with [`/v1/video/thumbnail/frames`](../video/thumbnail_frames.md), or send a video and a time.
+
+## Layouts
+
+| `layout` | What it looks like | Needs |
+|---|---|---|
+| `big_face` | The person cut out, large, over their own blurred frame, with the words big beside (wide) or above (tall) them | A person in the frame, `words` |
+| `sticker` | The person cut out with a thick outline, on a flat brand background | A person in the frame, `words` |
+| `headline_bar` | The whole frame with one bold bar of words in the brand's main colour | `words` |
+| `clean_cover` | The whole frame with the logo, and the words if any, kept inside the safe area | Nothing else |
+
+The person is cut out of the still with the same model as [`/v1/video/cutout`](../video/cutout.md). Wrap words in `*stars*` to draw them in the main colour (in the accent colour on a headline bar). Words are sized as large as fits their space and shrink to fit; words that do not fit at the smallest size are refused with a plain reason, never cut off.
+
+## Platforms
+
+| `platforms` item | Size made | Kept clear |
+|---|---|---|
+| `youtube` | 3840 x 2160 | 5% edges, the bottom 16%, and the corner where YouTube shows the length |
+| `youtube_shorts` | 2160 x 3840 | Top 10%, bottom 18%, sides 8% |
+| `youtube_podcast` | 3000 x 3000 | 6% edges |
+| `instagram_reels` | 1080 x 1920 | Top 14%, bottom 16%: the profile grid shows only the middle 3:4 of a Reel cover |
+| `tiktok` | 1080 x 1920 | Bottom 32% and right 14% (caption and buttons) |
+| `facebook`, `linkedin` | 1920 x 1080 | 5% edges, bottom 8% |
+
+YouTube's sizes are its [published recommendation](https://support.google.com/youtube/answer/72431) (3840 x 2160 for videos, 2160 x 3840 for Shorts, JPG or PNG, up to 50 MB). Keep every version of a YouTube [Test & Compare](https://support.google.com/youtube/answer/16391400) at full size: if one is under 1280 x 720, YouTube shrinks all of them to 854 x 480.
+
+## Request
+
+`POST /v1/image/thumbnail` with the `X-API-Key` header.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `frame_url` | string | The still to draw from. Send this or `video_url` |
+| `video_url` | string | A video to take the still from, at `second` |
+| `second` | number | When to take the still (default 0) |
+| `layout` | string (required) | One of the layouts above |
+| `platforms` | array (required) | One or more of the platforms above |
+| `words` | string, up to 12 words | The thumbnail's words |
+| `brand` | object | `primary`, `accent`, `text`, `background` (`#rrggbb`), `heading_font`, `body_font` (font names; ones the toolkit lacks are fetched from Google Fonts), `logo_url`, `light_logo_url` (used on dark backdrops) |
+| `text_style` | object | `all_caps` (default true), `outline` (default true), `weight` (600, 700, 800 or 900) |
+| `face` | object | The face box from `/v1/video/thumbnail/frames`, to pick the person to cut out |
+| `png` | boolean | Also hand back a PNG of each picture |
+| `webhook_url` | string | Send the answer here when done (recommended) |
+| `id` | string | Your own id, sent back |
+
+## Answer
+
+```json
+{"layout": "big_face", "images": [
+  {"platform": "youtube", "label": "YouTube", "width": 3840, "height": 2160, "url": "https://.../thumbnail_youtube.jpg",
+   "boxes": {"words": {"x": 0.05, "y": 0.18, "width": 0.43, "height": 0.6}, "logo": {"x": 0.05, "y": 0.05, "width": 0.11, "height": 0.04}}}
+]}
+```
+
+`boxes` says where the words and logo ended up, as shares of the picture. A cut-out layout on a frame with nobody in it, or words that do not fit, answer 400 with a plain message.
+
+## Drawing
+
+Pages are drawn by Chromium through Playwright: the toolkit uses the Chromium Playwright installed, or the one named in `HYPERFRAMES_BROWSER_PATH`, the same as [`/v1/video/motion`](../video/motion.md). Big sizes are drawn at half size with a 2x pixel ratio, so 4K stays sharp.
