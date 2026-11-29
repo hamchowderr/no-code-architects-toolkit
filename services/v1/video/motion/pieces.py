@@ -82,6 +82,8 @@ DESIGNS = {
     "lower_third": ("bar", "box", "line", "pill", "news"),
     "title": ("stack", "box", "outline", "underline", "frame"),
     "chapter": ("band", "corner", "line"),
+    "follow": ("card", "dark", "pill", "full"),
+    "quote": ("card", "big", "accent", "line"),
 }
 
 # Font used when the request names none.
@@ -582,4 +584,24 @@ html,body{overflow:hidden;background:transparent}
 .p-chapter.d-corner .ch-title{font-size:calc(var(--u)*4.6)}
 .p-chapter.d-line .ch-wipe{top:auto;height:calc(var(--u)*.7)}
 .p-chapter.d-line .ch-text{color:var(--text);text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.6);justify-content:flex-end;padding-bottom:calc(var(--u)*2.4)}
+/* Designs of follow cards (end screens) and quotes. "card" is each one's own look. */
+.p-follow.d-dark .fo{background:rgba(18,19,22,.9);color:var(--text)}
+.p-follow.d-pill .fo{width:fit-content;max-width:calc(100% - var(--side) * 2);left:0;right:0;margin:0 auto;border-radius:calc(var(--u)*8);padding:calc(var(--u)*1.2) calc(var(--u)*1.2) calc(var(--u)*1.2) calc(var(--u)*1.4);gap:calc(var(--u)*1.6)}
+.p-follow.d-pill .fo-dot{width:calc(var(--u)*6);height:calc(var(--u)*6)}
+.p-follow.d-pill .fo-cta{display:none}
+.p-follow.d-full .fo{inset:0;margin:0;width:auto;border-radius:0;background:rgba(18,19,22,.88);color:var(--text);flex-direction:column;justify-content:center;gap:calc(var(--u)*3);box-shadow:none;padding:var(--side)}
+.p-follow.d-full .fo>div:nth-child(2){flex:none;text-align:center;max-width:100%}
+.p-follow.d-full .fo-dot{width:calc(var(--u)*18);height:calc(var(--u)*18)}
+.p-follow.d-full .fo-handle{font-size:calc(var(--u)*6);white-space:normal}
+.p-follow.d-full .fo-cta{font-size:calc(var(--u)*3.2);opacity:.85;margin-top:calc(var(--u)*1)}
+.p-follow.d-full .fo-btn{font-size:calc(var(--u)*3.4);padding:calc(var(--u)*1.6) calc(var(--u)*4.4)}
+.p-quote.d-big .qt{background:none;padding:0;top:18%}
+.p-quote.d-big .qt-mark{font-size:calc(var(--u)*22);height:calc(var(--u)*9)}
+.p-quote.d-big .qt-text{font-family:"Libre Baskerville",serif;font-size:calc(var(--u)*5.6);font-weight:700;text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.65)}
+.p-quote.d-big .qt-who{text-shadow:0 calc(var(--u)*.2) calc(var(--u)*1.5) rgba(0,0,0,.6)}
+.p-quote.d-accent .qt{background:var(--accent);color:var(--ink)}
+.p-quote.d-accent .qt-mark,.p-quote.d-accent .qt-who{color:var(--ink)}
+.p-quote.d-line .qt{background:none;border-radius:0;border-left:calc(var(--u)*1) solid var(--accent);padding:calc(var(--u)*.6) 0 calc(var(--u)*.6) calc(var(--u)*3)}
+.p-quote.d-line .qt-mark{display:none}
+.p-quote.d-line .qt-text{text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.65)}
 """

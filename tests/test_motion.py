@@ -77,6 +77,23 @@ def test_a_lower_third_title_or_chapter_takes_one_of_its_designs():
     assert 'class="clip p p-title"' in plain
 
 
+def test_follow_cards_and_quotes_take_their_designs_too():
+    pieces, _ = mo.plan(
+        [
+            {"type": "follow", "start": 1, "title": "@ana", "subtitle": "New videos every week", "design": "full"},
+            {"type": "quote", "start": 6, "title": "Ship it", "design": "line"},
+        ],
+        [], 30,
+    )
+    html = sheet_html(pieces, 1080, 1920, {}, 30)
+    assert "p-follow d-full" in html and ".p-follow.d-full .fo{" in html
+    assert "p-quote d-line" in html and ".p-quote.d-line .qt{" in html
+    for kind in ("follow", "quote"):
+        assert DESIGNS[kind][0] == "card"
+    with pytest.raises(mo.MotionError, match="design is one of: card, big, accent, line"):
+        mo.plan([{"type": "quote", "start": 1, "title": "x", "design": "full"}], [], 10)
+
+
 def test_a_design_a_piece_does_not_have_is_refused():
     for raw in (
         {"type": "title", "start": 1, "title": "Hi", "design": "news"},
@@ -84,7 +101,7 @@ def test_a_design_a_piece_does_not_have_is_refused():
     ):
         with pytest.raises(mo.MotionError, match="design is one of"):
             mo.plan([raw], [], 10)
-    assert set(DESIGNS) == {"lower_third", "title", "chapter"}
+    assert set(DESIGNS) == {"lower_third", "title", "chapter", "follow", "quote"}
 
 
 def test_lengths_are_kept_between_shortest_and_longest_and_inside_the_video():
@@ -407,6 +424,24 @@ def test_a_boxed_lower_third_and_a_news_strip_are_drawn_in_their_designs(tmp_pat
     dark = strip.mean(axis=2) < 50
     rows = dark.mean(axis=1)
     assert rows[len(rows) // 2:].max() > 0.9
+
+
+@pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
+@pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
+def test_a_full_end_screen_darkens_the_whole_frame_and_an_accent_quote_sits_on_the_accent(tmp_path):
+    out = str(tmp_path / "out.mp4")
+    request = {
+        "style": {"accent": "#ff2a6d", "look": "bold"},
+        "pieces": [
+            {"type": "quote", "start": 0.5, "duration": 3.0, "title": "Make it once, use it everywhere", "design": "accent"},
+            {"type": "follow", "start": 4.5, "duration": 3.0, "title": "@ana", "subtitle": "New videos every week", "design": "full"},
+        ],
+    }
+    mo.render_motion(CLIP, out, str(tmp_path), request)
+    pink = lambda img: (img[..., 0] > 180) & (img[..., 1] < 120) & (img[..., 2] > 60)
+    assert pink(frame(out, 2.5)).sum() > pink(frame(CLIP, 2.5)).sum() + 2000  # the quote's box
+    end = frame(out, 6.5)
+    assert end.mean() < frame(CLIP, 6.5).mean() * 0.6  # the end screen covers the video
 
 
 @pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
