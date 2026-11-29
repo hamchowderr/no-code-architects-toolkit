@@ -28,6 +28,7 @@ from services.authentication import authenticate
 from services.cloud_storage import upload_file
 from services.file_management import download_file
 from services.v1.image import thumbnail as service
+from services.v1.image.thumbnail import job_named
 from services.v1.image.thumbnail import frames
 from services.v1.image.thumbnail.layouts import LAYOUTS
 from services.v1.video.cutout import CutoutError
@@ -129,9 +130,9 @@ def thumbnail(job_id, data):
                 entry["version"] = n
                 if at is not None:
                     entry["time"] = at
-                entry["url"] = upload_file(item["jpg"])
+                entry["url"] = upload_file(job_named(item["jpg"], job_id, f"v{n}"))
                 if item.get("png"):
-                    entry["png_url"] = upload_file(item["png"])
+                    entry["png_url"] = upload_file(job_named(item["png"], job_id, f"v{n}"))
                 images.append(entry)
         logger.info(f"Job {job_id}: {len(stills)} version(s) of {', '.join(layouts)} for {', '.join(data['platforms'])}")
         return {"layout": data["layout"], "images": images}, ENDPOINT, 200

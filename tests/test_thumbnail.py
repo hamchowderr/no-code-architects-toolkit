@@ -352,3 +352,10 @@ def test_a_frame_we_picked_with_nobody_in_it_falls_back_to_a_headline_bar(still,
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=640x360", "-frames:v", "1", grey], check=True)
     made = thumbnail.make_thumbnails(grey, str(tmp_path / "out"), "big_face", ["youtube"], words="Hello", fallback_layout="headline_bar")
     assert made[0]["layout"] == "headline_bar"
+
+
+def test_stored_files_are_named_for_their_job_so_jobs_never_overwrite_each_other(tmp_path):
+    first = tmp_path / "thumbnail_youtube.jpg"
+    first.write_bytes(b"x")
+    named = thumbnail.job_named(str(first), "job-1", "v2")
+    assert os.path.basename(named) == "job-1_v2_thumbnail_youtube.jpg" and os.path.exists(named)

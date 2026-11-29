@@ -28,6 +28,7 @@ from services.authentication import authenticate
 from services.cloud_storage import upload_file
 from services.file_management import download_file
 from services.v1.image.thumbnail import frames as service
+from services.v1.image.thumbnail import job_named
 from services.v1.video.cutout import CutoutError
 
 v1_video_thumbnail_frames_bp = Blueprint("v1_video_thumbnail_frames", __name__)
@@ -58,7 +59,7 @@ def thumbnail_frames(job_id, data):
         src = download_file(data["video_url"], work_dir)
         result = service.pick_frames(src, work_dir, count=data.get("count", 6), times=data.get("times") or ())
         for frame in result["frames"]:
-            frame["url"] = upload_file(frame.pop("path"))
+            frame["url"] = upload_file(job_named(frame.pop("path"), job_id))
         logger.info(f"Job {job_id}: {len(result['frames'])} thumbnail frames picked")
         return result, ENDPOINT, 200
     except CutoutError as e:

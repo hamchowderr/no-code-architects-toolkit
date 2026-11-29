@@ -235,3 +235,12 @@ def still_at(video_path, second, out_path):
     if result.returncode != 0 or not os.path.exists(out_path):
         raise ThumbnailError("No picture could be taken from the video at that time.")
     return out_path
+
+
+def job_named(path, job_id, *parts):
+    """Renames a finished file so its name carries the job (and version), as stored files
+    are kept under their file name: "<job>_v1_thumbnail_youtube.jpg"."""
+    folder, name = os.path.split(path)
+    named = os.path.join(folder, "_".join([str(job_id), *parts, name]))
+    os.replace(path, named)
+    return named
