@@ -93,6 +93,10 @@ Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, item
 
 Sounds: `click`, `ding`, `impact`, `pop`, `riser`, `slide`, `thud`, `tick`, `whoosh`.
 
+More sounds, from SoundKit (CC0), for sound kits that swap the set above for another: `accelerating-cinematic-riser`, `aggressive-braam`, `airy-shimmer-riser`, `bamboo-swoosh-3`, `bright-notification-chime`, `bubble-pop-ui-tap`, `camera-shutter-snap`, `cinematic-braam`, `cinematic-tension-riser`, `clean-mouth-pop`, `cute-ui-confirm`, `deep-bass-thump`, `digital-click`, `digital-glitch-hit`, `drop-1`, `fast-ascend-riser`, `fast-cloth-swish`, `fast-cloth-whoosh`, `filtered-sci-fi-riser`, `glass-ding`, `glitchy-digital-hit`, `glitchy-robotic-whoosh`, `hit-4`, `light-rope-whoosh`, `low-bubble-pop`, `mouse-click-crisp`, `muffled-sub-drop`, `party-popper-pop-with-air-rush`, `plastic-swipe-whoosh`, `punch-swish`, `sci-fi-glitch-blip`, `sci-fi-success-chime`, `select-1`, `short-pop`, `sliding-trailer-whoosh`, `soft-ui-button-click`, `soft-ui-tap`, `space-swoosh`, `swipe-ui-transition`, `tick-1`, `toggle-1`, `ui-click`, `warm-piano-bell`.
+
+Some sounds hit a little after they start (a whoosh peaks, a riser builds). For those the toolkit starts the file early, so the hit lands on the time asked for; `GET /v1/video/motion/catalog` lists each one's hit point in seconds under `sync`.
+
 `GET /v1/video/motion/catalog` lists the piece types, looks and sounds this toolkit has.
 
 ## Example

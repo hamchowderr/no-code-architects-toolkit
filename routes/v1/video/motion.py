@@ -193,4 +193,5 @@ def catalog():
         "doodles": list(DOODLES),
         "designs": {kind: list(names) for kind, names in DESIGNS.items()},
         "sounds": list(service.SOUNDS),
+        "sync": service.SYNC,
     }, 200

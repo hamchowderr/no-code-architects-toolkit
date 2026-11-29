@@ -54,6 +54,10 @@ SOUNDS = {
     for name in sorted(os.listdir(SOUND_DIR))
     if name.endswith((".mp3", ".wav", ".ogg"))
 }
+# Where each sound hits, in seconds from the start of its file (SoundKit's hit points), so
+# the hit lands at the time asked for. A sound not listed hits at its start.
+with open(os.path.join(SOUND_DIR, "sync.json")) as _f:
+    SYNC = {name: float(at) for name, at in json.load(_f).items() if name in SOUNDS}
 
 HYPERFRAMES = os.environ.get("HYPERFRAMES_BIN", "hyperframes")
 RENDER_TIMEOUT = int(os.environ.get("MOTION_RENDER_TIMEOUT", "1800"))
@@ -166,6 +170,8 @@ def plan(pieces, sounds, duration, sound_volume=1.0, piece_sounds=True):
     for cue in cues:
         if "url" not in cue and cue["sound"] not in SOUNDS:
             raise MotionError(f"There is no sound called {cue['sound']}. Pick one of: {', '.join(SOUNDS)}, or send your own as sound_url.")
+        if "sound" in cue and SYNC.get(cue["sound"]):
+            cue["at"] = round(max(0.0, cue["at"] - SYNC[cue["sound"]]), 3)
         cue["volume"] = max(0.0, min(2.0, cue["volume"] * sound_volume))
     cues = [c for c in cues if c["volume"] > 0]
     if len({c["url"] for c in cues if "url" in c}) > MAX_OWN_SOUNDS:

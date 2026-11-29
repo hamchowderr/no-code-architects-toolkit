@@ -145,6 +145,26 @@ def test_every_listed_sound_is_a_file_with_a_licence_note():
         assert name in note
 
 
+def test_a_sound_with_a_hit_point_starts_early_so_the_hit_lands_on_time():
+    assert mo.SYNC["sliding-trailer-whoosh"] == 0.406
+    _, cues = mo.plan(
+        [{"type": "title", "start": 2, "title": "A", "sound": "cinematic-braam"}],
+        [{"sound": "sliding-trailer-whoosh", "at": 5}, {"sound": "filtered-sci-fi-riser", "at": 0.5}, {"sound": "pop", "at": 3}],
+        30,
+    )
+    assert [(c["sound"], c["at"]) for c in cues] == [
+        ("filtered-sci-fi-riser", 0.0), ("cinematic-braam", 1.76), ("pop", 3.0), ("sliding-trailer-whoosh", 4.594),
+    ]
+
+
+def test_every_hit_point_is_a_sound_and_inside_its_file():
+    with open(os.path.join(mo.SOUND_DIR, "sync.json")) as f:
+        listed = json.load(f)
+    assert set(listed) == set(mo.SYNC) and len(mo.SYNC) >= 10
+    for name, at in mo.SYNC.items():
+        assert 0 < at < 1.5, name  # a sound that only hits seconds in would start far too early
+
+
 def test_every_piece_default_sound_exists():
     for name, (_, sound, shortest, longest) in PIECES.items():
         assert sound is None or sound in mo.SOUNDS, name  # a waveform sits under speech, so it stays quiet
