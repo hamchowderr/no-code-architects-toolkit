@@ -1,5 +1,6 @@
-# Base image
-FROM python:3.10-slim
+# Base image. Python 3.11 or newer: yt-dlp needs it since 2026.10.26, and on 3.10 pip
+# quietly keeps an old yt-dlp that YouTube no longer answers ("No video formats found").
+FROM python:3.11-slim
 
 # Install system dependencies, build tools, and libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -224,6 +225,16 @@ RUN python /tmp/fetch_look.py ${LOOK_MODEL_DIR}
 
 # Install Playwright Chromium browser as appuser
 RUN playwright install chromium
+
+# yt-dlp has to keep up with the sites it reads (YouTube changes every few weeks), so every
+# build takes its newest release here. The build passes a new YTDLP_REFRESH each time, which
+# reruns only this small step and leaves the layers above cached.
+USER root
+ARG YTDLP_REFRESH=none
+RUN echo "yt-dlp refresh ${YTDLP_REFRESH}" && \
+    pip install --no-cache-dir --upgrade "yt-dlp[default,curl-cffi]" && \
+    python -c "import yt_dlp; print('yt-dlp', yt_dlp.version.__version__)"
+USER appuser
 
 # Copy the rest of the application code
 COPY . .
