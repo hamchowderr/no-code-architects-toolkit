@@ -1,5 +1,6 @@
-# Base image
-FROM python:3.10-slim
+# Base image. Python 3.11 or newer: yt-dlp needs it since 2026.10.26, and on 3.10 pip
+# quietly keeps an old yt-dlp that YouTube no longer answers ("No video formats found").
+FROM python:3.11-slim
 
 # Install system dependencies, build tools, and libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
