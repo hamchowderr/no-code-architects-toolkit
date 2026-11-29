@@ -12,6 +12,20 @@ Everything runs on the toolkit itself. The pieces are drawn by [HyperFrames](htt
 
 A request with only sounds keeps the picture as it is (no re-encode).
 
+### Your own sounds
+
+A brand's own whoosh or sound logo goes in as `sound_url`, on a sound effect or on a piece. For example, a sound logo over the first two seconds with the logo piece:
+
+```json
+{
+  "video_url": "https://example.com/talk.mp4",
+  "pieces": [{"type": "logo", "start": 0, "image": "https://example.com/logo.png", "sound": null}],
+  "sounds": [{"sound_url": "https://example.com/sound-logo.wav", "at": 0, "duration": 2}]
+}
+```
+
+The file can be any sound or video file FFmpeg reads. A file with no sound in it is refused.
+
 ### Behind the speaker
 
 A piece with `"layer": "behind"` is drawn between the background and the person, so big words, a rising graph or a doodle sit behind their head. This needs the speaker's mask from [`/v1/video/cutout`](cutout.md): pass it as `mask_url`. Without one, the toolkit cuts the speaker out first and sends the mask back as `mask_url`, so keep it with the video for the next request.
@@ -26,7 +40,7 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 |---|---|---|---|
 | `video_url` | string (required) | | The video |
 | `pieces` | array, up to 120 | `[]` | Motion pieces, see below |
-| `sounds` | array, up to 400 | `[]` | Sound effects on their own: `{sound, at, volume?}` (`volume` 0 to 2) |
+| `sounds` | array, up to 400 | `[]` | Sound effects on their own: `{sound or sound_url, at, volume?, duration?}`. `sound` is a built-in sound's name; `sound_url` is a link to your own sound file instead (up to 20 different files per video). `volume` is 0 to 2. `duration` cuts the sound short after that many seconds, with a quick fade |
 | `style.look` | `"bold"`, `"clean"`, `"editorial"`, `"neon"` | `"bold"` | How the pieces look |
 | `style.accent` | `#rrggbb` | `#46e5b7` | Accent colour (use the brand colour) |
 | `style.text` | `#rrggbb` | `#ffffff` | Text colour |
@@ -41,7 +55,7 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 
 ### Pieces
 
-Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none.
+Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none. `sound_url` plays your own sound file instead, even when `piece_sounds` is off.
 
 | `type` | `title` | `subtitle` | Length (default, shortest to longest) | Sound |
 |---|---|---|---|---|

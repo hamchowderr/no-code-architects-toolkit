@@ -59,6 +59,8 @@ HYPERFRAMES = os.environ.get("HYPERFRAMES_BIN", "hyperframes")
 RENDER_TIMEOUT = int(os.environ.get("MOTION_RENDER_TIMEOUT", "1800"))
 MAX_PIECES = 120
 MAX_SOUNDS = 400
+MAX_OWN_SOUNDS = 20  # different sound files of your own (sound_url) on one video
+SOUND_FADE = 0.08  # seconds a sound cut short by its `duration` takes to fade out
 MAX_ZOOMS = 200
 MAX_OUTLINES = 50
 FPS = 30
@@ -135,20 +137,36 @@ def plan(pieces, sounds, duration, sound_volume=1.0, piece_sounds=True):
             # Laid twice: the cards behind the speaker and the cards in front.
             piece["layer"] = "behind"
             placed.append(dict(piece, layer="front", sound=None))
-        sound = raw.get("sound", default_sound) if piece_sounds else raw.get("sound")
-        if sound:
-            cues.append({"sound": sound, "at": start, "volume": 1.0})
+        if raw.get("sound_url"):
+            # Your own sound (a brand's whoosh or sound logo) in place of the built-in one.
+            cues.append({"url": raw["sound_url"], "at": start, "volume": 1.0})
+        else:
+            sound = raw.get("sound", default_sound) if piece_sounds else raw.get("sound")
+            if sound:
+                cues.append({"sound": sound, "at": start, "volume": 1.0})
 
     for raw in sounds:
         at = float(raw.get("at", 0))
-        if 0 <= at < duration:
-            cues.append({"sound": raw["sound"], "at": at, "volume": float(raw.get("volume", 1.0))})
+        if not 0 <= at < duration:
+            continue
+        if bool(raw.get("sound")) == bool(raw.get("sound_url")):
+            raise MotionError("Each sound effect needs either a sound's name or a sound_url, not both.")
+        cue = {"at": at, "volume": float(raw.get("volume", 1.0))}
+        if raw.get("sound_url"):
+            cue["url"] = raw["sound_url"]
+        else:
+            cue["sound"] = raw["sound"]
+        if raw.get("duration") is not None:
+            cue["duration"] = max(0.1, float(raw["duration"]))
+        cues.append(cue)
 
     for cue in cues:
-        if cue["sound"] not in SOUNDS:
-            raise MotionError(f"There is no sound called {cue['sound']}. Pick one of: {', '.join(SOUNDS)}.")
+        if "url" not in cue and cue["sound"] not in SOUNDS:
+            raise MotionError(f"There is no sound called {cue['sound']}. Pick one of: {', '.join(SOUNDS)}, or send your own as sound_url.")
         cue["volume"] = max(0.0, min(2.0, cue["volume"] * sound_volume))
     cues = [c for c in cues if c["volume"] > 0]
+    if len({c["url"] for c in cues if "url" in c}) > MAX_OWN_SOUNDS:
+        raise MotionError(f"At most {MAX_OWN_SOUNDS} different sounds of your own can go on one video.")
 
     placed.sort(key=lambda p: p["start"])
     cues.sort(key=lambda c: c["at"])
@@ -452,8 +470,13 @@ def filter_graph(pieces, cues, has_audio, video_duration, mask_input=None, outli
             mix.append("[0:a]")
         for i, cue in enumerate(cues):
             delay = int(round(cue["at"] * 1000))
+            cut = ""
+            if cue.get("duration"):
+                # Cut short, with a quick fade so it does not click.
+                fade = min(SOUND_FADE, cue["duration"] / 2)
+                cut = f",atrim=0:{cue['duration']:.3f},afade=t=out:st={cue['duration'] - fade:.3f}:d={fade:.3f}"
             parts.append(
-                f"[{i + 2}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={cue['volume']:.3f},adelay={delay}|{delay}[a{i}]"
+                f"[{i + 2}:a]aformat=sample_rates=48000:channel_layouts=stereo{cut},volume={cue['volume']:.3f},adelay={delay}|{delay}[a{i}]"
             )
             mix.append(f"[a{i}]")
         if not has_audio:
@@ -554,10 +577,28 @@ def render_sheet(pieces, width, height, style, work_dir, image_files):
     return out
 
 
-def render_motion(src, out, work_dir, request, fetch_image=None, mask=None):
+def sound_file(url, work_dir, fetch, cache):
+    """Your own sound at `url`, fetched once and checked to hold sound."""
+    if url in cache:
+        return cache[url]
+    if fetch is None:
+        raise MotionError("Sounds of your own cannot be fetched here.")
+    local = fetch(url, work_dir)
+    streams = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", local],
+        capture_output=True, text=True,
+    )
+    if streams.returncode != 0 or "audio" not in streams.stdout:
+        raise MotionError(f"The file at {url} has no sound in it.")
+    cache[url] = local
+    return local
+
+
+def render_motion(src, out, work_dir, request, fetch_image=None, mask=None, fetch_sound=None):
     """Lays the request's pieces and sounds over `src` and writes `out`. Returns a summary.
 
-    `mask` is the speaker's mask video (cutout.make_mask), needed for behind pieces and outlines."""
+    `mask` is the speaker's mask video (cutout.make_mask), needed for behind pieces and outlines.
+    `fetch_sound` downloads sounds of your own (sound_url); it falls back to `fetch_image`."""
     started = time.time()
     info = probe(src)
     width, height = info["width"] - info["width"] % 2, info["height"] - info["height"] % 2
@@ -625,8 +666,12 @@ def render_motion(src, out, work_dir, request, fetch_image=None, mask=None):
     else:
         # Keep input numbering the same: sounds always start at input 2.
         inputs += ["-f", "lavfi", "-t", "0.1", "-i", "color=c=black@0:s=16x16"]
+    own_sounds = {}
     for cue in cues:
-        inputs += ["-i", SOUNDS[cue["sound"]]]
+        if "url" in cue:
+            inputs += ["-i", sound_file(cue["url"], work_dir, fetch_sound or fetch_image, own_sounds)]
+        else:
+            inputs += ["-i", SOUNDS[cue["sound"]]]
     mask_input = None
     if layered:
         mask_input = 2 + len(cues)
