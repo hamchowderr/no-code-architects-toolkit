@@ -10,6 +10,10 @@ Only in this fork. Draws a thumbnail or cover from a still of the video, with th
 | `sticker` | The person cut out with a thick outline, on a flat brand background | A person in the frame, `words` |
 | `headline_bar` | The whole frame with one bold bar of words in the brand's main colour | `words` |
 | `clean_cover` | The whole frame with the logo, and the words if any, kept inside the safe area | Nothing else |
+| `before_after` | Two pictures side by side (one over the other when tall), tagged Before and After, the words in a band | `words`, and the after picture: `after_frame_url`, `after_second`, or else the video at 90% of its length |
+| `big_number` | The first word with a digit in it ("5", "$10K", "73%") huge in the main colour, the other words under it, the person cut out beside | A person in the frame, `words` with a number |
+| `point_at` | The whole frame with a ring around one spot and an arrow to it from the words | `words`; `point` says where the ring goes (default right of the middle, a little low) |
+| `episode` | A series cover: the frame fading into the background colour, the title low, the episode number in a badge | `words`; `episode` for the badge |
 
 The person is cut out of the still with the same model as [`/v1/video/cutout`](../video/cutout.md). Wrap words in `*stars*` to draw them in the main colour (in the accent colour on a headline bar). Words are sized as large as fits their space and shrink to fit; words that do not fit at the smallest size are refused with a plain reason, never cut off.
 
@@ -44,6 +48,10 @@ YouTube's sizes are its [published recommendation](https://support.google.com/yo
 | `brand` | object | `primary`, `accent`, `text`, `background` (`#rrggbb`), `heading_font`, `body_font` (font names; ones the toolkit lacks are fetched from Google Fonts), `logo_url`, `light_logo_url` (used on dark backdrops) |
 | `text_style` | object | `all_caps` (default true), `outline` (default true), `weight` (600, 700, 800 or 900) |
 | `face` | object | The face box from `/v1/video/thumbnail/frames`, to pick the person to cut out |
+| `after_frame_url` | string | Before And After: the after picture |
+| `after_second` | number | Before And After with `video_url`: when to take the after picture |
+| `episode` | string, up to 10 letters, numbers, spaces, `#`, `.` or `-` | Episode: the badge, such as `EP 12` or `S2 E4` |
+| `point` | object | Point At It: `x` and `y`, shares of the picture (0 to 1), where the ring goes |
 | `png` | boolean | Also hand back a PNG of each picture |
 | `webhook_url` | string | Send the answer here when done (recommended) |
 | `id` | string | Your own id, sent back |
@@ -58,7 +66,7 @@ YouTube's sizes are its [published recommendation](https://support.google.com/yo
 ]}
 ```
 
-Each image also has `version`, the `layout` drawn and, when it came from the video, the `time` of its frame. `boxes` says where the words and logo ended up, as shares of the picture. When the toolkit picked the frame itself and nobody is in it, a cut-out layout is drawn as a Headline Bar instead. A cut-out layout on a frame with nobody in it, or words that do not fit, answer 400 with a plain message.
+Each image also has `version`, the `layout` drawn and, when it came from the video, the `time` of its frame. `boxes` says where the words and logo ended up, as shares of the picture. When the toolkit picked the frame itself and nobody is in it, a cut-out layout is drawn as a Headline Bar instead. A cut-out layout on a frame with nobody in it, Big Number words with no number, Before And After with no after picture, or words that do not fit, answer 400 with a plain message.
 
 ## Drawing
 

@@ -36,7 +36,7 @@ import subprocess
 from services.v1.video.cutout import CutoutError, cut_still
 from services.v1.video.motion import find_browser
 
-from .layouts import LAYOUTS, NEEDS_CUTOUT, NEEDS_WORDS, page_html
+from .layouts import LAYOUTS, NEEDS_CUTOUT, NEEDS_WORDS, page_html, split_number
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +97,10 @@ def render_size(width, height):
     return width // scale, height // scale, scale
 
 
-def check_request(layout, platforms, words):
+EPISODE = re.compile(r"^[A-Za-z0-9 #.-]{1,10}$")
+
+
+def check_request(layout, platforms, words, after=None):
     if layout not in LAYOUTS:
         raise ThumbnailError(f"Unknown layout '{layout}'. Layouts: {', '.join(sorted(LAYOUTS))}.")
     unknown = [p for p in platforms if p not in PLATFORMS]
@@ -110,6 +113,10 @@ def check_request(layout, platforms, words):
         raise ThumbnailError(f"The {LAYOUTS[layout]} layout needs words.")
     if count > MAX_WORDS:
         raise ThumbnailError(f"Thumbnails hold at most {MAX_WORDS} words; these have {count}.")
+    if layout == "big_number" and split_number(words)[0] is None:
+        raise ThumbnailError("The Big Number layout needs a number in the words, such as 5, $10K or 73%.")
+    if layout == "before_after" and not after:
+        raise ThumbnailError("The Before And After layout needs a second picture: the after.")
 
 
 def _launch(playwright):
@@ -121,12 +128,15 @@ def _launch(playwright):
 
 
 def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=None, logo_path=None,
-                    light_logo_path=None, text_style=None, png=False, face=None, fallback_layout=None):
+                    light_logo_path=None, text_style=None, png=False, face=None, fallback_layout=None,
+                    after_path=None, episode=None, point=None):
     """Draws `layout` for each platform. Returns [{platform, label, width, height, layout, boxes, jpg, png?}].
 
     `fallback_layout` is drawn instead when `layout` cuts the person out and nobody is in
-    the frame (for frames we picked ourselves, where the person had no say)."""
-    check_request(layout, platforms, words)
+    the frame (for frames we picked ourselves, where the person had no say).
+    `after_path` is the second picture of Before And After, `episode` the badge of Episode
+    ("12", "S2 E4") and `point` the (x, y) share of the picture Point At It circles."""
+    check_request(layout, platforms, words, after_path)
     brand = clean_brand(brand)
     os.makedirs(work_dir, exist_ok=True)
     assets = {"frame": "frame.jpg"}
@@ -137,7 +147,8 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
         person = cut_still(frame_path, os.path.join(work_dir, "person.png"), face=face)
         if person is None and fallback_layout and fallback_layout not in NEEDS_CUTOUT:
             return make_thumbnails(frame_path, work_dir, fallback_layout, platforms, words, brand, logo_path,
-                                   light_logo_path, text_style, png, face)
+                                   light_logo_path, text_style, png, face, after_path=after_path,
+                                   episode=episode, point=point)
         if person is None:
             raise ThumbnailError(
                 f"Nobody could be found in this frame, and the {LAYOUTS[layout]} layout cuts the person out. "
@@ -145,7 +156,15 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
             )
         assets["person"] = "person.png"
 
-    dark_backdrop = layout in ("big_face", "headline_bar", "clean_cover") or is_dark(brand["background"])
+    if after_path:
+        shutil.copy(after_path, os.path.join(work_dir, "after.jpg"))
+    extra = {}
+    if episode and EPISODE.match(str(episode)):
+        extra["episode"] = str(episode)
+    if point:
+        extra["point"] = (min(1.0, max(0.0, float(point["x"]))), min(1.0, max(0.0, float(point["y"]))))
+
+    dark_backdrop = layout != "sticker" or is_dark(brand["background"])
     chosen_logo = (light_logo_path if (dark_backdrop and light_logo_path) else None) or logo_path or light_logo_path
     if chosen_logo:
         ext = os.path.splitext(chosen_logo)[1].lower() or ".png"
@@ -161,7 +180,7 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
             for name in platforms:
                 width, height, safe, label = PLATFORMS[name]
                 cw, ch, scale = render_size(width, height)
-                html = page_html(layout, cw, ch, safe, BADGE.get(name), words, brand, assets, person, text_style or {})
+                html = page_html(layout, cw, ch, safe, BADGE.get(name), words, brand, assets, person, text_style or {}, extra)
                 page_path = os.path.join(work_dir, f"{name}.html")
                 with open(page_path, "w", encoding="utf-8") as f:
                     f.write(html)

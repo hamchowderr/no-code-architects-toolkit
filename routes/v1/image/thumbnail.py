@@ -81,6 +81,15 @@ SHARE = {"type": "number", "minimum": 0, "maximum": 1}
             "properties": {"x": SHARE, "y": SHARE, "width": SHARE, "height": SHARE},
             "required": ["x", "y", "width", "height"],
         },
+        "after_frame_url": {"type": "string", "format": "uri"},
+        "after_second": {"type": "number", "minimum": 0},
+        "episode": {"type": "string", "pattern": "^[A-Za-z0-9 #.-]{1,10}$"},
+        "point": {
+            "type": "object",
+            "properties": {"x": SHARE, "y": SHARE},
+            "required": ["x", "y"],
+            "additionalProperties": False,
+        },
         "png": {"type": "boolean"},
         "webhook_url": {"type": "string", "format": "uri"},
         "id": {"type": "string"},
@@ -99,6 +108,7 @@ def thumbnail(job_id, data):
         light = download_file(brand.pop("light_logo_url"), work_dir) if brand.get("light_logo_url") else None
         versions = data.get("versions", 1)
         layouts = [data["layout"], *data.get("layouts", [])]
+        video = None
 
         # Each version is (still, face box, time in the video or None, picked by us?).
         if data.get("frame_url"):
@@ -116,6 +126,15 @@ def thumbnail(job_id, data):
                 while len(stills) < versions:  # a very short video: fewer good frames than versions
                     stills.append(stills[len(stills) % len(picked)])
 
+        # The after picture of Before And After: given, taken at a time, or near the video's end.
+        after = None
+        if "before_after" in layouts:
+            if data.get("after_frame_url"):
+                after = download_file(data["after_frame_url"], work_dir)
+            elif video:
+                at = data.get("after_second", frames.probe(video)["duration"] * 0.9)
+                after = service.still_at(video, at, os.path.join(work_dir, "after.jpg"))
+
         images = []
         for n, (frame, face, at, picked_by_us) in enumerate(stills, start=1):
             layout = layouts[(n - 1) % len(layouts)]
@@ -124,6 +143,7 @@ def thumbnail(job_id, data):
                 words=data.get("words", ""), brand=brand, logo_path=logo, light_logo_path=light,
                 text_style=data.get("text_style"), png=data.get("png", False), face=face,
                 fallback_layout="headline_bar" if picked_by_us else None,
+                after_path=after, episode=data.get("episode"), point=data.get("point"),
             )
             for item in made:
                 entry = {k: item[k] for k in ("platform", "label", "width", "height", "layout", "boxes")}

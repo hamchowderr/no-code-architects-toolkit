@@ -160,6 +160,22 @@ def test_requests_are_checked_before_anything_is_drawn():
     thumbnail.check_request("clean_cover", ["tiktok"], "")  # a clean cover needs no words
 
 
+def test_big_number_takes_the_first_word_with_a_digit():
+    assert layouts.split_number("Make *$10K* a month") == ("$10K", "Make a month")
+    assert layouts.split_number("73% of people") == ("73%", "of people")
+    assert layouts.split_number("No numbers here") == (None, "No numbers here")
+
+
+def test_layouts_that_need_more_say_what():
+    with pytest.raises(thumbnail.ThumbnailError, match="needs a number"):
+        thumbnail.check_request("big_number", ["youtube"], "Lessons from orbit")
+    with pytest.raises(thumbnail.ThumbnailError, match="needs a second picture"):
+        thumbnail.check_request("before_after", ["youtube"], "Then and now")
+    thumbnail.check_request("before_after", ["youtube"], "Then and now", after="after.jpg")
+    thumbnail.check_request("point_at", ["youtube"], "Look at this")  # nobody needs cutting out
+    assert "point_at" not in layouts.NEEDS_CUTOUT
+
+
 def test_brand_falls_back_to_defaults_for_bad_values():
     brand = thumbnail.clean_brand({"primary": "#46e5b7", "accent": "red", "heading_font": "Bebas Neue", "body_font": "x;}"})
     assert brand["primary"] == "#46e5b7" and brand["accent"] == thumbnail.DEFAULT_BRAND["accent"]
@@ -192,15 +208,17 @@ def test_headline_bar_is_drawn_at_each_platform_size_in_the_brand_colour(still, 
 
 
 @needs_browser
-@pytest.mark.parametrize("layout", ["big_face", "sticker", "headline_bar", "clean_cover"])
+@pytest.mark.parametrize("layout", sorted(layouts.LAYOUTS))
 def test_words_and_logo_stay_inside_every_platforms_safe_area(still, tmp_path, layout):
     logo = tmp_path / "logo.svg"
     logo.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="#ffffff"/></svg>')
     made = thumbnail.make_thumbnails(
         still, str(tmp_path / "out"), layout, list(thumbnail.PLATFORMS),
-        words="Why they *argue* about it", logo_path=str(logo),
+        words="Why *5* people argue about it", logo_path=str(logo),
+        after_path=still, episode="EP 12", point={"x": 0.3, "y": 0.7},
     )
     assert len(made) == len(thumbnail.PLATFORMS)
+    assert {m["layout"] for m in made} == {layout}
     for m in made:
         _, _, (top, right, bottom, left), _ = thumbnail.PLATFORMS[m["platform"]]
         for name in ("words", "logo"):
@@ -331,6 +349,30 @@ def test_requests_check_their_fields(client, file_server):
 
 
 @needs_browser
+@needs_browser
+def test_before_and_after_takes_its_after_picture_from_the_video(client, file_server):
+    response = client.post(
+        "/v1/image/thumbnail",
+        headers={"X-API-Key": API_KEY},
+        json={"video_url": f"{file_server}/clip.mp4", "second": 0.5, "after_second": 5, "layout": "before_after",
+              "platforms": ["youtube"], "words": "Then and *now*"},
+    )
+    assert response.status_code == 200, response.get_json()
+    images = response.get_json()["response"]["images"]
+    assert [i["layout"] for i in images] == ["before_after"]
+
+
+@needs_browser
+def test_episode_and_point_are_checked(client, file_server):
+    base = {"frame_url": f"{file_server}/still.jpg", "platforms": ["youtube"], "words": "Hello there"}
+    bad = client.post("/v1/image/thumbnail", headers={"X-API-Key": API_KEY}, json={**base, "layout": "episode", "episode": "<b>12</b>"})
+    assert bad.status_code == 400
+    bad = client.post("/v1/image/thumbnail", headers={"X-API-Key": API_KEY}, json={**base, "layout": "point_at", "point": {"x": 2, "y": 0.5}})
+    assert bad.status_code == 400
+    good = client.post("/v1/image/thumbnail", headers={"X-API-Key": API_KEY}, json={**base, "layout": "episode", "episode": "S2 E4"})
+    assert good.status_code == 200, good.get_json()
+
+
 def test_versions_use_the_best_frames_and_take_turns_with_the_layouts(client, file_server):
     res = client.post(
         "/v1/image/thumbnail",

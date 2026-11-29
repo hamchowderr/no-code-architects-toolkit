@@ -34,9 +34,17 @@ LAYOUTS = {
     "sticker": "Sticker",
     "headline_bar": "Headline Bar",
     "clean_cover": "Clean Cover",
+    "before_after": "Before And After",
+    "big_number": "Big Number",
+    "point_at": "Point At It",
+    "episode": "Episode",
 }
-NEEDS_CUTOUT = ("big_face", "sticker")
-NEEDS_WORDS = ("big_face", "sticker", "headline_bar")
+NEEDS_CUTOUT = ("big_face", "sticker", "big_number")
+NEEDS_WORDS = ("big_face", "sticker", "headline_bar", "before_after", "big_number", "point_at", "episode")
+# Where Point At It circles when the caller does not say: right of the middle, a little low,
+# away from the words (top) and the person (left).
+DEFAULT_POINT = (0.7, 0.58)
+NUMBER = re.compile(r"^[^\s]*\d[^\s]*$")
 INK = "#121316"
 
 
@@ -73,7 +81,17 @@ def _ink_on(color):
     return INK if 0.2126 * r + 0.7152 * g + 0.0722 * b >= 140 else "#ffffff"
 
 
-def page_html(layout, width, height, safe, badge, words, brand, assets, person, text_style):
+def split_number(words):
+    """The first word with a digit in it ("5", "$10K", "73%"), and the other words.
+    (None, words) when there is no number."""
+    parts = (words or "").replace("*", "").split()
+    for i, part in enumerate(parts):
+        if NUMBER.match(part):
+            return part, " ".join(parts[:i] + parts[i + 1:])
+    return None, (words or "")
+
+
+def page_html(layout, width, height, safe, badge, words, brand, assets, person, text_style, extra=None):
     """The whole page for one layout at one size. `safe` is (top, right, bottom, left) in %
     of the matching side; `badge` is where YouTube's length badge starts, or None."""
     shape = "wide" if width > height * 1.2 else ("tall" if height > width * 1.2 else "square")
@@ -83,8 +101,13 @@ def page_html(layout, width, height, safe, badge, words, brand, assets, person, 
     outline = text_style.get("outline", True)
     weight = int(text_style.get("weight", 900))
     logo = assets.get("logo")
+    extra = dict(extra or {}, width=width, height=height)
+    if layout == "big_number":
+        number, rest = split_number(words)
+        extra["number"] = html.escape(number or "")
+        words = rest
     words = words_html(words)
-    body = BODIES[layout](shape, words, logo, person)
+    body = BODIES[layout](shape, words, logo, person, extra)
     style = f"""
 :root{{--u:{unit:.3f}px;--w:{width}px;--h:{height}px;
 --st:{height * top / 100:.1f}px;--sr:{width * right / 100:.1f}px;--sb:{height * bottom / 100:.1f}px;--sl:{width * left / 100:.1f}px;
@@ -114,7 +137,7 @@ def _person(person):
     return '<img class="person" src="person.png" alt="">'
 
 
-def big_face(shape, words, logo, person):
+def big_face(shape, words, logo, person, extra):
     return f"""
 <img class="frame blur" src="frame.jpg" alt=""><div class="tint"></div>
 {_person(person)}
@@ -122,7 +145,7 @@ def big_face(shape, words, logo, person):
 {_logo(logo)}"""
 
 
-def sticker(shape, words, logo, person):
+def sticker(shape, words, logo, person, extra):
     return f"""
 <div class="flat"></div>
 {_person(person)}
@@ -130,14 +153,14 @@ def sticker(shape, words, logo, person):
 {_logo(logo)}"""
 
 
-def headline_bar(shape, words, logo, person):
+def headline_bar(shape, words, logo, person, extra):
     return f"""
 <img class="frame" src="frame.jpg" alt=""><div class="shade"></div>
 <div class="bar"><div class="fit" data-max="14" data-min="4"><div class="in">{words}</div></div></div>
 {_logo(logo)}"""
 
 
-def clean_cover(shape, words, logo, person):
+def clean_cover(shape, words, logo, person, extra):
     text = f'<div class="words fit" data-max="10" data-min="3.5"><div class="in">{words}</div></div>' if words else ""
     return f"""
 <img class="frame" src="frame.jpg" alt=""><div class="shade"></div>
@@ -145,7 +168,63 @@ def clean_cover(shape, words, logo, person):
 {_logo(logo)}"""
 
 
-BODIES = {"big_face": big_face, "sticker": sticker, "headline_bar": headline_bar, "clean_cover": clean_cover}
+def before_after(shape, words, logo, person, extra):
+    return f"""
+<div class="half one"><img class="frame" src="frame.jpg" alt=""><span class="tag">Before</span></div>
+<div class="half two"><img class="frame" src="after.jpg" alt=""><span class="tag">After</span></div>
+<div class="seam"></div>
+<div class="band"><div class="fit" data-max="12" data-min="4"><div class="in">{words}</div></div></div>
+{_logo(logo)}"""
+
+
+def big_number(shape, words, logo, person, extra):
+    rest = f'<div class="words sub fit" data-max="9" data-min="3.5"><div class="in">{words}</div></div>' if words else ""
+    return f"""
+<img class="frame blur" src="frame.jpg" alt=""><div class="tint"></div>
+{_person(person)}
+<div class="words number fit{' alone' if not words else ''}" data-max="46" data-min="10"><div class="in"><em>{extra['number']}</em></div></div>
+{rest}
+{_logo(logo)}"""
+
+
+def point_at(shape, words, logo, person, extra):
+    w, h = extra["width"], extra["height"]
+    px, py = extra.get("point") or DEFAULT_POINT
+    unit = min(w, h) / 100.0
+    r = unit * 11
+    cx, cy = px * w, py * h
+    # The arrow starts under the words and stops short of the ring.
+    sx, sy = (w * 0.62, h * 0.4) if shape == "wide" else (w * 0.5, h * 0.3)
+    dx, dy = cx - sx, cy - sy
+    length = max(1.0, (dx * dx + dy * dy) ** 0.5)
+    ex, ey = cx - dx / length * (r + unit * 2), cy - dy / length * (r + unit * 2)
+    bend = f"{(sx + ex) / 2 - dy * 0.18:.1f},{(sy + ey) / 2 + dx * 0.18:.1f}"
+    return f"""
+<img class="frame" src="frame.jpg" alt=""><div class="shade"></div>
+<svg class="pointer" viewBox="0 0 {w} {h}" width="{w}" height="{h}">
+  <defs><marker id="head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="var(--primary)"/></marker></defs>
+  <circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="none" stroke="var(--primary)" stroke-width="{unit * 1.3:.1f}"/>
+  <path d="M{sx:.1f},{sy:.1f} Q{bend} {ex:.1f},{ey:.1f}" fill="none" stroke="var(--primary)" stroke-width="{unit * 1.3:.1f}" stroke-linecap="round" marker-end="url(#head)"/>
+</svg>
+<div class="words fit" data-max="16" data-min="4.5"><div class="in">{words}</div></div>
+{_logo(logo)}"""
+
+
+def episode(shape, words, logo, person, extra):
+    number = extra.get("episode")
+    badge = f'<div class="ep"><span>{html.escape(number)}</span></div>' if number else ""
+    return f"""
+<img class="frame" src="frame.jpg" alt=""><div class="fade"></div>
+{badge}
+<div class="words fit" data-max="14" data-min="4"><div class="in">{words}</div></div>
+{_logo(logo)}"""
+
+
+BODIES = {
+    "big_face": big_face, "sticker": sticker, "headline_bar": headline_bar, "clean_cover": clean_cover,
+    "before_after": before_after, "big_number": big_number, "point_at": point_at, "episode": episode,
+}
 
 
 CSS = """
@@ -204,6 +283,56 @@ img{display:block}
 .l-clean_cover.s-wide .words{right:auto;width:60%}
 .l-clean_cover.s-wide .words .in{text-align:left}
 .l-clean_cover.s-wide .logo{left:var(--sl);transform:none}
+
+/* before and after: two halves, side by side when wide, one over the other when tall */
+.half{position:absolute;overflow:hidden}
+.s-wide .half{top:0;bottom:0;width:50%}.s-wide .half.one{left:0}.s-wide .half.two{right:0}
+.s-tall .half,.s-square .half{left:0;right:0;height:50%}.s-tall .half.one,.s-square .half.one{top:0}.s-tall .half.two,.s-square .half.two{bottom:0}
+.half.one .frame{filter:saturate(.55) brightness(.85)}
+.seam{position:absolute;background:var(--primary)}
+.s-wide .seam{top:0;bottom:0;left:calc(50% - var(--u)*.6);width:calc(var(--u)*1.2)}
+.s-tall .seam,.s-square .seam{left:0;right:0;top:calc(50% - var(--u)*.6);height:calc(var(--u)*1.2)}
+.tag{position:absolute;top:var(--st);padding:calc(var(--u)*.8) calc(var(--u)*2);border-radius:calc(var(--u)*.8);font-weight:800;font-size:calc(var(--u)*5);text-transform:uppercase;background:var(--ink);color:#fff}
+.half.two .tag{background:var(--primary);color:var(--on-primary)}
+.s-wide .half.one .tag{left:var(--sl)}.s-wide .half.two .tag{right:var(--sr)}
+.s-tall .tag,.s-square .tag{left:var(--sl)}
+.s-tall .half.two .tag,.s-square .half.two .tag{top:calc(var(--u)*3)}
+.has-logo.l-before_after .half.one .tag{top:calc(var(--st) + var(--u)*9)}
+.band{position:absolute;left:var(--sl);right:var(--sr);bottom:var(--sb);height:22%;background:var(--ink);border-radius:calc(var(--u)*1.2);box-shadow:0 calc(var(--u)*1) calc(var(--u)*3) rgba(0,0,0,.45)}
+.band .fit{inset:calc(var(--u)*2) calc(var(--u)*3)}
+.band .in{color:#fff;text-align:center}
+.has-badge .band{right:max(var(--sr),calc(100% - var(--badge-x) + var(--u)*2))}
+.s-tall .band{height:14%;bottom:calc(50% - 7%)}.s-square .band{height:18%;bottom:calc(50% - 9%)}
+
+/* big number: the number huge, the rest of the words under it, the person beside */
+.l-big_number .number .in{-webkit-text-stroke:0;line-height:.9}
+.s-wide.l-big_number .number{left:var(--sl);top:var(--st);height:58%;width:calc(50% - var(--sl))}
+.s-wide.l-big_number.has-logo .number{top:calc(var(--st) + var(--u)*9);height:calc(58% - var(--u)*9)}
+.s-wide.l-big_number .number.alone{bottom:var(--sb);height:auto}
+.s-wide.l-big_number .sub{left:var(--sl);bottom:var(--sb);top:auto;height:calc(100% - 58% - var(--st) - var(--sb) - var(--u)*2);width:calc(50% - var(--sl))}
+.s-tall.l-big_number .number,.s-square.l-big_number .number{top:var(--st);height:calc(30% - var(--st))}
+.s-tall.l-big_number.has-logo .number,.s-square.l-big_number.has-logo .number{top:calc(var(--st) + var(--u)*9);height:calc(30% - var(--st) - var(--u)*9)}
+.s-tall.l-big_number .sub,.s-square.l-big_number .sub{top:31%;height:10%}
+.s-tall.l-big_number .number.alone,.s-square.l-big_number .number.alone{height:calc(40% - var(--st))}
+
+/* point at it: the frame, a ring on the thing, an arrow from the words */
+.pointer{position:absolute;inset:0;filter:drop-shadow(0 calc(var(--u)*.4) calc(var(--u)*1) rgba(0,0,0,.5))}
+.s-wide.l-point_at .words{left:auto;right:var(--sr);top:var(--st);height:30%;width:calc(56% - var(--sr))}
+.s-wide.l-point_at .words .in{text-align:right}
+.s-wide.l-point_at .logo{left:var(--sl)}
+.s-tall.l-point_at .words,.s-square.l-point_at .words{height:calc(24% - var(--st))}
+.s-tall.l-point_at.has-logo .words,.s-square.l-point_at.has-logo .words{height:calc(24% - var(--st) - var(--u)*9)}
+
+/* episode: a series cover, the number in a badge, the title low */
+.fade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,0) 35%,color-mix(in srgb,var(--bg) 82%,transparent) 100%)}
+.ep{position:absolute;right:var(--sr);top:var(--st);min-width:calc(var(--u)*20);padding:calc(var(--u)*1.6) calc(var(--u)*3);border-radius:calc(var(--u)*1.4);background:var(--primary);color:var(--on-primary);font-weight:900;font-size:calc(var(--u)*9);line-height:1;text-align:center;text-transform:uppercase;box-shadow:0 calc(var(--u)*1) calc(var(--u)*3) rgba(0,0,0,.45)}
+.l-episode .words{left:var(--sl);right:var(--sr);bottom:var(--sb);height:34%}
+.has-badge.l-episode .words{right:max(var(--sr),calc(100% - var(--badge-x) + var(--u)*2))}
+.l-episode .words .in{text-align:left}
+.s-tall.l-episode .words,.s-square.l-episode .words{height:26%}
+.s-tall.l-episode .words .in,.s-square.l-episode .words .in{text-align:center}
+.s-tall.l-episode .ep,.s-square.l-episode .ep{right:auto;left:50%;transform:translateX(-50%);top:auto;bottom:calc(var(--sb) + 28%)}
+.s-tall.l-episode .logo,.s-square.l-episode .logo{left:50%;transform:translateX(-50%)}
 """
 
 # Sizes each .fit box's words as large as fit, between data-max and data-min (in --u).
