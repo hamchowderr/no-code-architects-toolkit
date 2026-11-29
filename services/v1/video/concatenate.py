@@ -21,9 +21,11 @@ import ffmpeg
 import requests
 from services.file_management import download_file
 from config import LOCAL_STORAGE_PATH
+from services.v1.video.transitions import join_with_transitions, joins_of
 
-def process_video_concatenate(media_urls, job_id, webhook_url=None):
-    """Combine multiple videos into one."""
+def process_video_concatenate(media_urls, job_id, webhook_url=None, transition=None):
+    """Combine multiple videos into one, with a transition between them when one is asked for."""
+    joins = joins_of(media_urls, transition)
     input_files = []
     output_filename = f"{job_id}.mp4"
     output_path = os.path.join(LOCAL_STORAGE_PATH, output_filename)
@@ -34,6 +36,12 @@ def process_video_concatenate(media_urls, job_id, webhook_url=None):
             url = media_item['video_url']
             input_filename = download_file(url, os.path.join(LOCAL_STORAGE_PATH, f"{job_id}_input_{i}"))
             input_files.append(input_filename)
+
+        if any(join["type"] != "cut" for join in joins):
+            join_with_transitions(input_files, joins, output_path)
+            for f in input_files:
+                os.remove(f)
+            return output_path
 
         # Generate an absolute path concat list file for FFmpeg
         concat_file_path = os.path.join(LOCAL_STORAGE_PATH, f"{job_id}_concat_list.txt")
