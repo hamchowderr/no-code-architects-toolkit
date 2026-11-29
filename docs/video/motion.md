@@ -26,6 +26,18 @@ A brand's own whoosh or sound logo goes in as `sound_url`, on a sound effect or 
 
 The file can be any sound or video file FFmpeg reads. A file with no sound in it is refused.
 
+### Designs of lower thirds, titles and chapters
+
+`design` changes how a lower third, title or chapter is laid out. The colours, font and weight still come from `style`. Leave it out for the first design in each list.
+
+| `type` | `design` |
+|---|---|
+| `lower_third` | `bar` (name over a line in the accent colour), `box` (name on an accent box, role on a dark one), `line` (an accent line down the left), `pill` (name and role on a dark rounded pill), `news` (a dark strip across the frame) |
+| `title` | `stack` (small line on an accent tag over a big title), `box` (title on an accent box), `outline` (hollow letters), `underline` (a thick accent line under the title), `frame` (accent lines above and below) |
+| `chapter` | `band` (a band of the accent colour across the frame), `corner` (a small accent card low on the left), `line` (a thin accent line under the words) |
+
+A design a type does not have is refused.
+
 ### Behind the speaker
 
 A piece with `"layer": "behind"` is drawn between the background and the person, so big words, a rising graph or a doodle sit behind their head. This needs the speaker's mask from [`/v1/video/cutout`](cutout.md): pass it as `mask_url`. Without one, the toolkit cuts the speaker out first and sends the mask back as `mask_url`, so keep it with the video for the next request.
@@ -55,7 +67,7 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 
 ### Pieces
 
-Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none. `sound_url` plays your own sound file instead, even when `piece_sounds` is off.
+Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, design?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none. `sound_url` plays your own sound file instead, even when `piece_sounds` is off.
 
 | `type` | `title` | `subtitle` | Length (default, shortest to longest) | Sound |
 |---|---|---|---|---|

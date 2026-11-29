@@ -44,7 +44,7 @@ import time
 from ..cutout import CutoutError, head_top
 from ..cutout import probe as probe_video
 from . import sketch
-from .pieces import IMAGE_PIECES, NEEDS_TITLE, PIECES, big_text_size, sheet_html
+from .pieces import DESIGNS, IMAGE_PIECES, NEEDS_TITLE, PIECES, big_text_size, sheet_html
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +131,9 @@ def plan(pieces, sounds, duration, sound_volume=1.0, piece_sounds=True):
             raise MotionError(f"A {kind} piece needs its pictures.")
         if kind in IMAGE_PIECES and len(raw["images"]) > IMAGE_PIECES[kind]:
             raise MotionError(f"A {kind} piece takes at most {IMAGE_PIECES[kind]} pictures.")
+        if raw.get("design") and raw["design"] not in DESIGNS.get(kind, ()):
+            names = ", ".join(DESIGNS.get(kind, ())) or "none"
+            raise MotionError(f"A {kind.replace('_', ' ')} piece's design is one of: {names}.")
         piece = dict(raw, start=round(start, 3), duration=round(length, 3), layer=raw.get("layer") or "front")
         placed.append(piece)
         if kind == "orbit":

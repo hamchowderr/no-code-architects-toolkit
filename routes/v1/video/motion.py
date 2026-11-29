@@ -27,7 +27,7 @@ from services.cloud_storage import upload_file
 from services.file_management import download_file
 from services.v1.video import cutout
 from services.v1.video import motion as service
-from services.v1.video.motion.pieces import DOODLES, LOOKS, PIECES
+from services.v1.video.motion.pieces import DESIGNS, DOODLES, LOOKS, PIECES
 
 v1_video_motion_bp = Blueprint("v1_video_motion", __name__)
 logger = logging.getLogger(__name__)
@@ -61,6 +61,7 @@ SCHEMA = {
                     "items": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 60}},
                     "shape": {"type": "string", "enum": list(DOODLES)},
                     "look": {"type": "string", "enum": ["masthead", "glass"]},
+                    "design": {"type": "string", "enum": sorted({d for names in DESIGNS.values() for d in names})},
                     "x": {"type": "number", "minimum": 0, "maximum": 100},
                     "y": {"type": "number", "minimum": 0, "maximum": 100},
                 },
@@ -190,5 +191,6 @@ def catalog():
         "looks": list(LOOKS),
         "layers": ["front", "behind"],
         "doodles": list(DOODLES),
+        "designs": {kind: list(names) for kind, names in DESIGNS.items()},
         "sounds": list(service.SOUNDS),
     }, 200

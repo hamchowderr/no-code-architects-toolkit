@@ -75,6 +75,15 @@ DOODLES = {
 
 LOOKS = ("bold", "clean", "editorial", "neon")
 
+# Designs a lower third, title or chapter can take; the first of each is the one used when
+# the request names none. A design changes the layout only: colours, font and weight still
+# come from the request's style (accent, text, font, look).
+DESIGNS = {
+    "lower_third": ("bar", "box", "line", "pill", "news"),
+    "title": ("stack", "box", "outline", "underline", "frame"),
+    "chapter": ("band", "corner", "line"),
+}
+
 # Font used when the request names none.
 LOOK_FONTS = {"bold": "Roboto", "clean": "Roboto", "editorial": "Libre Baskerville", "neon": "Roboto"}
 
@@ -126,7 +135,8 @@ def piece_html(index, piece, t0):
     # HyperFrames plays a clip's CSS animations from the clip's own start, so delays count
     # from the piece's start (--t0 stays 0); data-start places it on the sheet.
     style = f'style="--t0:0s;--d:{d:.3f}s"'
-    clip = f'class="clip p p-{kind}" data-start="{t0:.3f}" data-duration="{d:.3f}" data-track-index="{index + 1}" {style}'
+    design = f" d-{piece['design']}" if piece.get("design") in DESIGNS.get(kind, ()) else ""
+    clip = f'class="clip p p-{kind}{design}" data-start="{t0:.3f}" data-duration="{d:.3f}" data-track-index="{index + 1}" {style}'
 
     if kind == "lower_third":
         inner = f'<div class="lt"><div class="lt-name a-up">{title}</div>'
@@ -546,4 +556,30 @@ html,body{overflow:hidden;background:transparent}
 /* logo */
 .lg{position:absolute;right:var(--side);top:5%;width:calc(var(--u)*14);height:calc(var(--u)*14);display:flex;align-items:center;justify-content:center;transform-origin:100% 0}
 .lg img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 calc(var(--u)*.3) calc(var(--u)*1.5) rgba(0,0,0,.4))}
+/* Designs of lower thirds, titles and chapters (DESIGNS). */
+.d-box .lt-name{background:var(--accent);color:var(--ink);padding:calc(var(--u)*1) calc(var(--u)*1.8);text-shadow:none}
+.d-box .lt-role{background:var(--ink);color:var(--text);font-style:normal;padding:calc(var(--u)*.6) calc(var(--u)*1.3)}
+.d-box .lt-bar,.d-line .lt-bar,.d-pill .lt-bar{display:none}
+.d-line .lt{border-left:calc(var(--u)*.9) solid var(--accent);padding-left:calc(var(--u)*2.2);gap:calc(var(--u)*.6)}
+.d-line .lt-role{background:none;color:var(--text);padding:0;text-shadow:0 calc(var(--u)*.2) calc(var(--u)*1.5) rgba(0,0,0,.55)}
+.d-pill .lt{background:rgba(18,19,22,.8);border-radius:calc(var(--u)*6);padding:calc(var(--u)*1.6) calc(var(--u)*3.2);gap:calc(var(--u)*.5)}
+.d-pill .lt-name{font-size:calc(var(--u)*4.6);text-shadow:none}
+.d-pill .lt-role{background:none;color:var(--accent);padding:0}
+.d-news .lt{left:0;right:0;background:rgba(18,19,22,.86);padding:calc(var(--u)*1.6) var(--side) calc(var(--u)*1.8);gap:calc(var(--u)*.6)}
+.d-news .lt-name{font-size:calc(var(--u)*4.8);text-shadow:none}
+.d-news .lt-role{order:-1}
+.d-news .lt-bar{position:absolute;left:0;right:0;top:0;height:calc(var(--u)*.7);border-radius:0;width:auto;min-width:0}
+.d-box .tc-head{background:var(--accent);color:var(--ink);padding:calc(var(--u)*1.2) calc(var(--u)*2.6);text-shadow:none}
+.d-box .tc-kick{background:var(--ink);color:var(--text)}
+.d-outline .tc-head{color:transparent;-webkit-text-stroke:calc(var(--u)*.35) var(--text);font-size:calc(var(--u)*10);text-shadow:none}
+.d-outline .tc-kick{background:none;color:var(--accent);padding:0}
+.d-underline .tc-head{border-bottom:calc(var(--u)*1.1) solid var(--accent);padding-bottom:calc(var(--u)*1.2)}
+.d-underline .tc-kick{background:none;color:var(--text);padding:0;text-shadow:0 calc(var(--u)*.2) calc(var(--u)*1.5) rgba(0,0,0,.55)}
+.d-frame .tc{border-top:calc(var(--u)*.5) solid var(--accent);border-bottom:calc(var(--u)*.5) solid var(--accent);padding:calc(var(--u)*3) 0}
+.d-frame .tc-kick{background:none;color:var(--accent);padding:0}
+.p-chapter.d-corner .ch{left:var(--side);right:auto;top:auto;bottom:var(--lt-bottom);height:auto;max-width:calc(100% - var(--side) * 2)}
+.p-chapter.d-corner .ch-text{position:relative;padding:calc(var(--u)*1.6) calc(var(--u)*2.6)}
+.p-chapter.d-corner .ch-title{font-size:calc(var(--u)*4.6)}
+.p-chapter.d-line .ch-wipe{top:auto;height:calc(var(--u)*.7)}
+.p-chapter.d-line .ch-text{color:var(--text);text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.6);justify-content:flex-end;padding-bottom:calc(var(--u)*2.4)}
 """

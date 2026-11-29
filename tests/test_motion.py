@@ -20,7 +20,7 @@ import pytest
 
 from services.v1.video import cutout
 from services.v1.video import motion as mo
-from services.v1.video.motion.pieces import DOODLES, PIECES, sheet_html
+from services.v1.video.motion.pieces import DESIGNS, DOODLES, PIECES, sheet_html
 
 from conftest import API_KEY, ROOT
 
@@ -56,6 +56,35 @@ def test_a_piece_gets_its_default_length_and_sound():
     pieces, cues = mo.plan([{"type": "lower_third", "start": 2, "title": "Ana"}], [], 30)
     assert pieces[0]["duration"] == PIECES["lower_third"][0]
     assert cues == [{"sound": "slide", "at": 2.0, "volume": 1.0}]
+
+
+def test_a_lower_third_title_or_chapter_takes_one_of_its_designs():
+    pieces, _ = mo.plan(
+        [
+            {"type": "lower_third", "start": 1, "title": "Ana", "design": "news"},
+            {"type": "title", "start": 6, "title": "Hi", "design": "outline"},
+            {"type": "chapter", "start": 12, "title": "Part two", "design": "corner"},
+        ],
+        [], 30,
+    )
+    assert [p["design"] for p in pieces] == ["news", "outline", "corner"]
+    html = sheet_html(pieces, 1080, 1920, {}, 30)
+    for kind, design in [("lower_third", "news"), ("title", "outline"), ("chapter", "corner")]:
+        assert f"p-{kind} d-{design}" in html
+        assert f".d-{design} " in html or f".p-{kind}.d-{design} " in html
+    # Left out, a piece is drawn the way it always was.
+    plain = sheet_html(mo.plan([{"type": "title", "start": 1, "title": "Hi"}], [], 10)[0], 1080, 1920, {}, 10)
+    assert 'class="clip p p-title"' in plain
+
+
+def test_a_design_a_piece_does_not_have_is_refused():
+    for raw in (
+        {"type": "title", "start": 1, "title": "Hi", "design": "news"},
+        {"type": "keyword", "start": 1, "title": "Big", "design": "box"},
+    ):
+        with pytest.raises(mo.MotionError, match="design is one of"):
+            mo.plan([raw], [], 10)
+    assert set(DESIGNS) == {"lower_third", "title", "chapter"}
 
 
 def test_lengths_are_kept_between_shortest_and_longest_and_inside_the_video():
@@ -340,6 +369,27 @@ def test_pieces_are_drawn_over_the_video_only_while_they_show(tmp_path):
 
 
 @pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
+def test_a_boxed_lower_third_and_a_news_strip_are_drawn_in_their_designs(tmp_path):
+    out = str(tmp_path / "out.mp4")
+    request = {
+        "style": {"accent": "#ff2a6d", "look": "bold"},
+        "pieces": [
+            {"type": "lower_third", "start": 0.5, "duration": 2.5, "title": "Ana Ruiz", "subtitle": "Founder", "design": "box"},
+            {"type": "lower_third", "start": 4.0, "duration": 2.5, "title": "Ana Ruiz", "subtitle": "Founder", "design": "news"},
+        ],
+    }
+    mo.render_motion(CLIP, out, str(tmp_path), request)
+    pink = lambda img: (img[..., 0] > 180) & (img[..., 1] < 120) & (img[..., 2] > 60)
+    boxed = frame(out, 2.0)
+    assert pink(boxed).sum() > pink(frame(CLIP, 2.0)).sum() + 20  # the name sits on an accent box
+    # The news strip runs the whole width of the frame, dark, low down.
+    strip = frame(out, 5.5)
+    dark = strip.mean(axis=2) < 50
+    rows = dark.mean(axis=1)
+    assert rows[len(rows) // 2:].max() > 0.9
+
+
+@pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
 def test_big_words_behind_the_speaker_are_hidden_where_the_person_is(tmp_path, mask):
     out = str(tmp_path / "out.mp4")
     request = {
@@ -415,6 +465,7 @@ def test_request_checks_its_fields(client):
         {"video_url": "https://x.example/a.mp4", "sounds": [{"sound": "airhorn", "at": 1}]},
         {"video_url": "https://x.example/a.mp4", "style": {"accent": "red"}},
         {"video_url": "https://x.example/a.mp4", "pieces": [{"type": "title", "start": 1, "title": "x" * 201}]},
+        {"video_url": "https://x.example/a.mp4", "pieces": [{"type": "title", "start": 1, "title": "x", "design": "fancy"}]},
     ]
     for payload in bad:
         assert client.post("/v1/video/motion", json=payload, headers=headers).status_code == 400, payload
