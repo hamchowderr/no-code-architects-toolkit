@@ -79,7 +79,11 @@ The request body must be a JSON object with the following properties:
         "outline_width": {"type": "integer"},
         "spacing": {"type": "integer"},
         "angle": {"type": "integer"},
-        "shadow_offset": {"type": "integer"}
+        "shadow_offset": {"type": "integer"},
+        "box": {"type": "boolean"},        // Each line sits on a solid box instead of an outline
+        "box_color": {"type": "string"},   // The box's colour, e.g. "#1F3A2E" (default black)
+        "box_padding": {"type": "integer"},// Space around the words inside the box, in pixels (default a fifth of the font size)
+        "pop": {"type": "boolean"}         // Captions pop in (grow from 70% in 90 ms); classic, karaoke and word_by_word
     },
     "additionalProperties": false
 }
@@ -149,7 +153,25 @@ This minimal request will automatically transcribe the video and add white capti
 }
 ```
 
-#### Example 4: Using an External Subtitle File
+#### Example 4: Captions on a Box That Pop In
+```json
+{
+    "video_url": "https://example.com/video.mp4",
+    "settings": {
+        "style": "highlight",
+        "font_family": "Libre Baskerville",
+        "line_color": "#9FA89A",
+        "word_color": "#F2EDE0",
+        "box": true,
+        "box_color": "#1F3A2E",
+        "box_padding": 12,
+        "max_words_per_line": 4
+    }
+}
+```
+Each line sits on a dark green box in a serif font, and the word being said is brighter than the rest. Add `"pop": true` with the `classic`, `karaoke` or `word_by_word` style to make each caption grow in.
+
+#### Example 5: Using an External Subtitle File
 ```json
 {
     "video_url": "https://example.com/video.mp4",
@@ -164,7 +186,7 @@ This minimal request will automatically transcribe the video and add white capti
 }
 ```
 
-#### Example 5: Excluding Time Ranges from Captioning
+#### Example 6: Excluding Time Ranges from Captioning
 ```json
 {
     "video_url": "https://example.com/video.mp4",
