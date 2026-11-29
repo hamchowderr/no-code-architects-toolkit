@@ -91,7 +91,7 @@ SCHEMA = {
             "type": "array",
             "minItems": 1,
             "uniqueItems": True,
-            "items": {"type": "string", "enum": ["png", "pdf"]},
+            "items": {"type": "string", "enum": ["png", "pdf", "zip"]},
         },
         "webhook_url": URL,
         "id": {"type": "string"},
@@ -120,6 +120,7 @@ def carousel(job_id, data):
         result = {
             "slides": [upload_file(path) for path in drawn["pngs"]],
             "pdf_url": upload_file(drawn["pdf"]) if drawn["pdf"] else None,
+            "zip_url": upload_file(drawn["zip"]) if drawn["zip"] else None,
             "count": len(data["slides"]),
             "width": drawn["width"],
             "height": drawn["height"],

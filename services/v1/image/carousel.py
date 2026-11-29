@@ -27,6 +27,7 @@ import glob
 import html
 import logging
 import os
+import zipfile
 import re
 import time
 
@@ -301,7 +302,9 @@ def find_browser():
 def render(request, work_dir, image_files, name="carousel"):
     """Draws the carousel. `image_files` maps each picture URL in the request to a local file.
 
-    Returns {"pngs": [paths], "pdf": path or None, "width", "height", "scales"}."""
+    Returns {"pngs": [paths], "pdf": path or None, "zip": path or None, "width", "height",
+    "scales"}. With "zip" among the formats, the PNGs are also put in one zip file, so all the
+    slides can be downloaded at once."""
     check(request)
     try:
         from playwright.sync_api import sync_playwright
@@ -313,11 +316,11 @@ def render(request, work_dir, image_files, name="carousel"):
     os.makedirs(work_dir, exist_ok=True)
     image_names = {}
     for k, (url, path) in enumerate(image_files.items()):
-        name = f"img{k}{os.path.splitext(path)[1] or '.png'}"
-        dest = os.path.join(work_dir, name)
+        local = f"img{k}{os.path.splitext(path)[1] or '.png'}"
+        dest = os.path.join(work_dir, local)
         if os.path.abspath(path) != os.path.abspath(dest):
             os.replace(path, dest)
-        image_names[url] = name
+        image_names[url] = local
     page_path = os.path.join(work_dir, "carousel.html")
     with open(page_path, "w", encoding="utf-8") as f:
         f.write(document_html(request, image_names))
@@ -351,8 +354,14 @@ def render(request, work_dir, image_files, name="carousel"):
                          margin={"top": "0", "right": "0", "bottom": "0", "left": "0"}, prefer_css_page_size=True)
         finally:
             browser.close()
+    archive = None
+    if "zip" in formats and pngs:
+        archive = os.path.join(work_dir, f"{name}_slides.zip")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as z:
+            for n, png in enumerate(pngs, 1):
+                z.write(png, arcname=f"slide-{n:02d}.png")
     logger.info("Carousel: %d slides in %s, drawn in %.1f s", len(request["slides"]), request.get("layout") or "headline", time.time() - started)
-    return {"pngs": pngs, "pdf": pdf, "width": width, "height": height, "scales": scales}
+    return {"pngs": pngs, "pdf": pdf, "zip": archive, "width": width, "height": height, "scales": scales}
 
 
 def picture_urls(request):

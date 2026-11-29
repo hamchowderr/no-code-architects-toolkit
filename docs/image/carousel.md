@@ -22,7 +22,7 @@ Everything runs on the toolkit itself. Each slide is written as HTML and drawn i
 | `size` | `"4:5"` (1080 by 1350), `"1:1"` (1080 by 1080) | `"4:5"` | Slide size; Instagram crops every slide to the first one's shape, so a carousel has one size |
 | `brand` | object | `{}` | See below |
 | `show` | object | all `true` | `footer` (name, handle, headshot or logo), `numbers` (3/8), `progress` (a thin bar at the foot), `swipe` (a swipe hint on the hook slide) |
-| `formats` | `["png"]`, `["pdf"]` or both | both | What to save |
+| `formats` | any of `"png"`, `"pdf"` and `"zip"` | `["png", "pdf"]` | What to save. `zip` also puts every slide's PNG in one zip file, to download them all at once |
 | `webhook_url` | string | | Run in the queue and post the result here |
 | `id` | string | | Your own id, sent back |
 
@@ -60,6 +60,7 @@ The words colour on the brand colour is picked for contrast. An accent too close
 {
   "slides": ["https://…/<job>_slide-01.png", "https://…/<job>_slide-02.png"],
   "pdf_url": "https://…/<job>_carousel.pdf",
+  "zip_url": null,
   "count": 2,
   "width": 1080,
   "height": 1350,
@@ -67,6 +68,8 @@ The words colour on the brand colour is picked for contrast. An accent too close
   "scales": [1, 0.84]
 }
 ```
+
+`zip_url` is the zip of the slides when `formats` asked for one, else `null`. Every file is named after the job.
 
 `scales` says how much each slide's words were made smaller to fit (1 = not at all).
 

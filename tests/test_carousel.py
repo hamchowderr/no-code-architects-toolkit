@@ -6,6 +6,7 @@ found (the Docker image, CI and most dev machines); REQUIRE_HYPERFRAMES makes a 
 """
 
 import os
+import zipfile
 import re
 import shutil
 import threading
@@ -235,7 +236,27 @@ def test_request_draws_and_uploads_slides_and_the_pdf(client, file_server):
     assert len(out["slides"]) == 3 and out["pdf_url"].endswith("_carousel.pdf")
     assert out["count"] == 3 and (out["width"], out["height"]) == (1080, 1350)
     assert all(name.endswith(f"_slide-0{n}.png") for n, name in enumerate(out["slides"], 1))
+    # Named after the job, never after a picture it downloaded, so jobs never share names.
+    job = body["job_id"]
+    assert all(os.path.basename(name).startswith(f"{job}_") for name in out["slides"] + [out["pdf_url"]])
+    assert out["zip_url"] is None
     assert len(client.uploads) == 4
+
+
+@needs_browser
+def test_request_can_add_a_zip_of_the_slides(client):
+    res = client.post(
+        "/v1/image/carousel",
+        json={"slides": SLIDES[:2], "formats": ["png", "pdf", "zip"]},
+        headers={"X-API-Key": API_KEY},
+    )
+    assert res.status_code == 200, res.get_json()
+    out = res.get_json()["response"]
+    assert out["zip_url"].endswith("_slides.zip")
+    kept = next(path for path in client.uploads if path.endswith("_slides.zip"))
+    with zipfile.ZipFile(kept) as z:
+        assert z.namelist() == ["slide-01.png", "slide-02.png"]
+        assert Image.open(z.open("slide-02.png")).size == (1080, 1350)
 
 
 def test_request_checks_its_fields(client):
