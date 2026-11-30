@@ -249,3 +249,71 @@ def replace_background(src, mask, out, background=None, kind="blur", blur=24):
         logger.error("ffmpeg background failed: %s", result.stderr[-3000:])
         raise RuntimeError("FFmpeg could not put the new background behind the speaker.")
     return {"duration": round(info["duration"], 3), "seconds": round(time.time() - started, 1)}
+
+
+def main_person(mask, face=None):
+    """Keeps the one person the thumbnail is about: the part of the mask that holds the
+    face (a box of shares 0..1), else the biggest part. Stray bits the model mistakes for a
+    person (a poster, a screen behind them) are dropped."""
+    import cv2
+
+    solid = (mask > 0.5).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    if count <= 1:
+        return mask
+    keep = None
+    if face:
+        h, w = mask.shape
+        cx = int(min(w - 1, max(0, (face["x"] + face["width"] / 2) * w)))
+        cy = int(min(h - 1, max(0, (face["y"] + face["height"] / 2) * h)))
+        if labels[cy, cx] > 0:
+            keep = labels[cy, cx]
+    if keep is None:
+        keep = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    near = cv2.dilate((labels == keep).astype(np.uint8), np.ones((9, 9), np.uint8), iterations=2)
+    return mask * near
+
+
+def cut_still(image_path, out_png, pad=0.04, face=None):
+    """Cuts the person out of one picture (a still from the video) with the same model and
+    edge as make_mask. Writes a see-through PNG cropped to the person, plus some room, and
+    returns where that crop sits in the picture as shares (0..1) of its width and height.
+    `face` (a box of shares, from the frame picker) says which person to keep when there
+    are several. Returns None when nobody is in the picture."""
+    import cv2
+
+    img = cv2.imread(image_path, cv2.IMREAD_COLOR)
+    if img is None:
+        raise CutoutError("This picture could not be read.")
+    h, w = img.shape[:2]
+    it = _interpreter()
+    inp, outp = it.get_input_details()[0], it.get_output_details()[0]
+    small = cv2.cvtColor(cv2.resize(img, (SIZE, SIZE), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+    it.set_tensor(inp["index"], (small.astype(np.float32) / 255.0)[None])
+    it.invoke()
+    _, mask = soften(it.get_tensor(outp["index"])[0, :, :, 0])
+    if float(mask.mean()) < 0.01:
+        return None
+    big = main_person(cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR), face)
+    k = max(3, (min(w, h) // 300) | 1)
+    big = cv2.GaussianBlur(big, (k, k), 0)
+    ys, xs = np.where(big > 0.5)
+    if xs.size == 0:
+        return None
+    px, py = int(w * pad), int(h * pad)
+    x0, x1 = max(0, xs.min() - px), min(w, xs.max() + px + 1)
+    y0, y1 = max(0, ys.min() - py), min(h, ys.max() + 1)  # the bottom is not padded: people stand on the frame's edge
+    alpha = big[y0:y1, x0:x1].copy()
+    grounded = bool(ys.max() >= h - 2 - h * 0.02)
+    if not grounded:
+        # The person ends inside the picture (a desk, a frame within the frame): fade their
+        # lowest part out so the cut-out does not end in a hard line.
+        fade = max(2, int(alpha.shape[0] * 0.14))
+        alpha[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=alpha.dtype)[:, None]
+    rgba = np.dstack([img[y0:y1, x0:x1], (alpha * 255).astype(np.uint8)])
+    cv2.imwrite(out_png, rgba)
+    return {
+        "x": round(x0 / w, 4), "y": round(y0 / h, 4),
+        "width": round((x1 - x0) / w, 4), "height": round((y1 - y0) / h, 4),
+        "touches_bottom": grounded,
+    }

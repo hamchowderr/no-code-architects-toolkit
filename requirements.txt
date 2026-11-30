@@ -31,3 +31,5 @@ opencv-python-headless>=4.8,<5
 onnxruntime>=1.16,<2
 # /v1/video/cutout: runs the MediaPipe Selfie Segmenter (models/cutout) without the rest of MediaPipe
 ai-edge-litert>=1.4,<3
+# /v1/image/thumbnail and /v1/image/screenshot/webpage draw pages with Chromium
+playwright>=1.40,<2

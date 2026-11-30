@@ -68,6 +68,8 @@ Each endpoint is supported by robust payload validation and detailed API documen
 
 - **[`/v1/image/carousel`](docs/image/carousel.md)**
   - Draws a carousel (hook, point, list, quote, number and call to action slides) in one of six layouts with your brand: a PNG per slide for Instagram and one PDF for LinkedIn.
+- **[`/v1/image/thumbnail`](docs/image/thumbnail.md)**
+  - Draws branded thumbnails and covers (Big Face, Sticker, Headline Bar, Clean Cover, Before And After, Big Number, Point At It, Episode) from a still of the video, at each platform's size with its safe area kept clear.
 
 ### Media
 
@@ -159,6 +161,8 @@ Each endpoint is supported by robust payload validation and detailed API documen
 
 - **[`/v1/video/sync/check`](docs/video/sync_check.md)**
   - Checks an edit against the recording it was cut from and says, join by join, whether the voice stayed on the lips.
+- **[`/v1/video/thumbnail/frames`](docs/video/thumbnail_frames.md)**
+  - Picks the frames of a video that make the best thumbnails: a big, sharp, well-lit face, spread through the video.
 
 ---
 
