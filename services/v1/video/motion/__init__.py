@@ -30,7 +30,9 @@ Behind the speaker: a piece with "layer": "behind" is drawn between the backgrou
 the person. The person is cut back out with their mask (services/v1/video/cutout.py) and
 laid over it, so words, graphs and doodles sit behind their head. The same mask draws
 outlines around the person: "sketch" (a thin hand-drawn line that redraws itself, see
-sketch.py) or "sticker" (a solid ring hugging them). "zooms" punch in on the picture last.
+sketch.py) or "sticker" (a solid ring hugging them). "zooms" punch in on the picture last. "speaker" effects (speaker_fx.py: echoes, rack focus,
+a lineup of copies, the shot pulled into layers, a double exposure) are drawn first, so
+every piece, outline and move goes on top of them.
 """
 
 import glob
@@ -43,7 +45,7 @@ import time
 
 from ..cutout import CutoutError, head_top
 from ..cutout import probe as probe_video
-from . import sketch
+from . import sketch, speaker_fx
 from .pieces import DESIGNS, IMAGE_PIECES, NEEDS_TITLE, PIECES, big_text_size, sheet_html
 
 logger = logging.getLogger(__name__)
@@ -537,6 +539,7 @@ def needs_mask(request):
         bool(request.get("outlines"))
         or any((p.get("layer") == "behind") for p in request.get("pieces") or [])
         or any((z.get("style") in MASK_ZOOMS) for z in request.get("zooms") or [])
+        or bool(request.get("speaker"))
     )
 
 
@@ -611,6 +614,21 @@ def render_motion(src, out, work_dir, request, fetch_image=None, mask=None, fetc
     started = time.time()
     info = probe(src)
     width, height = info["width"] - info["width"] % 2, info["height"] - info["height"] % 2
+    try:
+        effects = speaker_fx.plan(request.get("speaker") or [], info["duration"])
+    except speaker_fx.SpeakerFxError as e:
+        raise MotionError(str(e))
+    if effects:
+        if not mask:
+            raise MotionError("Speaker effects need the speaker cut out first.")
+        # Drawn first, into a new copy of the video that everything else then goes on.
+        drawn = os.path.join(work_dir, "speaker_fx.mp4")
+        try:
+            speaker_fx.apply(src, mask, drawn, effects, info, work_dir, fetch_image=fetch_image,
+                             head_at=lambda at: head_top(mask, at, width, height))
+        except speaker_fx.SpeakerFxError as e:
+            raise MotionError(str(e))
+        src = drawn
     pieces, cues = plan(
         request.get("pieces") or [],
         request.get("sounds") or [],
@@ -620,7 +638,12 @@ def render_motion(src, out, work_dir, request, fetch_image=None, mask=None, fetc
     )
     outlines, zooms = plan_effects(request.get("outlines") or [], request.get("zooms") or [], info["duration"])
     if not pieces and not cues and not outlines and not zooms:
-        raise MotionError("Nothing to add: no motion pieces, sound effects, outlines or punch-ins fall inside the video.")
+        if effects:
+            shutil.copy(src, out)
+            return {"pieces": 0, "behind": 0, "outlines": 0, "zooms": 0, "sounds": 0, "speaker": len(effects),
+                    "duration": round(info["duration"], 3), "width": width, "height": height,
+                    "seconds": round(time.time() - started, 1)}
+        raise MotionError("Nothing to add: no motion pieces, speaker effects, sound effects, outlines or punch-ins fall inside the video.")
     moves = [z for z in zooms if z["style"] in MASK_ZOOMS]
     layered = any(p["layer"] == "behind" for p in pieces) or outlines or moves
     if layered and not mask:
@@ -733,6 +756,7 @@ def render_motion(src, out, work_dir, request, fetch_image=None, mask=None, fetc
         "behind": sum(1 for p in pieces if p["layer"] == "behind"),
         "outlines": len(outlines),
         "zooms": len(zooms),
+        "speaker": len(effects),
         "sounds": len(cues),
         "duration": round(info["duration"], 3),
         "width": width,

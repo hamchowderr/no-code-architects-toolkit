@@ -66,6 +66,11 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/image/screenshot/webpage`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/image/screenshot_webpage.md)**
   - Captures screenshots of web pages using Playwright with advanced options like viewport size, device emulation, and custom HTML/CSS/JS injection.
 
+- **[`/v1/image/carousel`](docs/image/carousel.md)**
+  - Draws a carousel (hook, point, list, quote, number and call to action slides) in one of six layouts with your brand: a PNG per slide for Instagram and one PDF for LinkedIn.
+- **[`/v1/image/thumbnail`](docs/image/thumbnail.md)**
+  - Draws branded thumbnails and covers (Big Face, Sticker, Headline Bar, Clean Cover, Before And After, Big Number, Point At It, Episode) from a still of the video, at each platform's size with its safe area kept clear.
+
 ### Media
 
 - **[`/v1/media/convert`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/media/convert/media_convert.md)**
@@ -153,6 +158,11 @@ Each endpoint is supported by robust payload validation and detailed API documen
 
 - **[`/v1/video/background`](docs/video/background.md)**
   - Puts a new background (blur, colour, picture or video) behind the speaker.
+
+- **[`/v1/video/sync/check`](docs/video/sync_check.md)**
+  - Checks an edit against the recording it was cut from and says, join by join, whether the voice stayed on the lips.
+- **[`/v1/video/thumbnail/frames`](docs/video/thumbnail_frames.md)**
+  - Picks the frames of a video that make the best thumbnails: a big, sharp, well-lit face, spread through the video.
 
 ---
 
