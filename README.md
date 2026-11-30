@@ -154,6 +154,9 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/video/background`](docs/video/background.md)**
   - Puts a new background (blur, colour, picture or video) behind the speaker.
 
+- **[`/v1/video/sync/check`](docs/video/sync_check.md)**
+  - Checks an edit against the recording it was cut from and says, join by join, whether the voice stayed on the lips.
+
 ---
 
 ## Docker Build and Run
