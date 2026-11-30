@@ -66,6 +66,9 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/image/screenshot/webpage`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/image/screenshot_webpage.md)**
   - Captures screenshots of web pages using Playwright with advanced options like viewport size, device emulation, and custom HTML/CSS/JS injection.
 
+- **[`/v1/image/carousel`](docs/image/carousel.md)**
+  - Draws a carousel (hook, point, list, quote, number and call to action slides) in one of six layouts with your brand: a PNG per slide for Instagram and one PDF for LinkedIn.
+
 ### Media
 
 - **[`/v1/media/convert`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/media/convert/media_convert.md)**
