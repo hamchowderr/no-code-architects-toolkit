@@ -77,3 +77,15 @@ def test_every_redirect_is_checked(monkeypatch, local_site, tmp_path):
     with pytest.raises(ValueError):
         fm.download_file(f"{local_site}/hop", str(tmp_path))
     assert seen == [f"{local_site}/hop", f"{local_site}/file.txt"]
+
+
+def test_the_configured_nextcloud_may_be_private(monkeypatch):
+    # The operator named this server, so a private address is expected; other private
+    # links in the same request are still refused.
+    monkeypatch.setenv("BLOCK_PRIVATE_URLS", "true")
+    monkeypatch.setenv("NEXTCLOUD_URL", "http://10.0.0.5")
+    assert fm.payload_url_problem({"video_url": "http://10.0.0.5/s/abc123"}) is None
+    problem = fm.payload_url_problem(
+        {"video_url": "http://10.0.0.5/s/abc123", "audio_url": "http://10.0.0.6/a.mp3"}
+    )
+    assert problem and "private address" in problem

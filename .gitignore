@@ -1,7 +1,10 @@
 .env_variables.json
 .DS_Store
 .env_shell.json
-.env__pycache__/
+.env
+.env.nextcloud.n8n
+data/
+__pycache__/
 *.pyc
 .pytest_cache/
 models/look/*.onnx
