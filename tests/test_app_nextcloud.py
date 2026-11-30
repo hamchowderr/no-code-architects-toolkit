@@ -32,7 +32,7 @@ except ImportError:
     sys.modules['whisper'] = stub
     sys.modules['whisper.utils'] = utils
 
-from tests.fake_nextcloud import FakeNextcloud  # noqa: E402
+from fake_nextcloud import FakeNextcloud  # noqa: E402
 
 SRT = """1
 00:00:00,000 --> 00:00:01,500

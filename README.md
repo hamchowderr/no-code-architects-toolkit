@@ -42,6 +42,12 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/audio/concatenate`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/audio/concatenate.md)**
   - Combines multiple audio files into a single audio file.
 
+- **[`/v1/audio/beats`](docs/audio/beats.md)**
+  - Finds a song's tempo, every beat and where bars start, with plain signal processing (no AI), so an edit can cut on the beat.
+
+- **[`/v1/audio/align`](docs/audio/align.md)**
+  - Finds where a separate mic recording sits against the camera's own sound (offset and clock drift), with plain signal processing (no AI), so the two can be swapped in sync.
+
 ### Code
 
 - **[`/v1/code/execute/python`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/code/execute/execute_python.md)**
@@ -59,6 +65,11 @@ Each endpoint is supported by robust payload validation and detailed API documen
 
 - **[`/v1/image/screenshot/webpage`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/image/screenshot_webpage.md)**
   - Captures screenshots of web pages using Playwright with advanced options like viewport size, device emulation, and custom HTML/CSS/JS injection.
+
+- **[`/v1/image/carousel`](docs/image/carousel.md)**
+  - Draws a carousel (hook, point, list, quote, number and call to action slides) in one of six layouts with your brand: a PNG per slide for Instagram and one PDF for LinkedIn.
+- **[`/v1/image/thumbnail`](docs/image/thumbnail.md)**
+  - Draws branded thumbnails and covers (Big Face, Sticker, Headline Bar, Clean Cover, Before And After, Big Number, Point At It, Episode) from a still of the video, at each platform's size with its safe area kept clear.
 
 ### Media
 
@@ -83,15 +94,29 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/media/metadata`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/media/metadata.md)**
   - Extracts comprehensive metadata from media files including format, codecs, resolution, and bitrates.
 
+- **[`/v1/media/check`](docs/media/check.md)**
+  - Measures footage before editing with FFmpeg alone: its shape as it plays, frame rate, length, loudness and clipping, and black or frozen stretches.
+
+- **[`/v1/media/look`](docs/media/look.md)**
+  - Describes frames, pictures and words as CLIP vectors so they can be matched to each other, and finds a video's camera cuts.
+
 ### S3
 
 - **[`/v1/s3/upload`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/s3/upload.md)**
   - Uploads files to Amazon S3 storage by streaming directly from a URL.
 
+### Storage
+
+- **[`/v1/storage/*`](docs/storage/storage.md)**
+  - Signed upload and download links, folder listings, copy and delete for the toolkit's own bucket, so apps in front of the toolkit only need its address and API key.
+
 ### Toolkit
 
 - **[`/v1/toolkit/authenticate`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/toolkit/authenticate.md)**
   - Provides a simple authentication mechanism to validate API keys.
+
+- **[`/v1/toolkit/health`](docs/toolkit/health.md)**
+  - Reports CPU, memory, work-file disk, the job queue, the last hour's jobs and the build.
 
 - **[`/v1/toolkit/test`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/toolkit/test.md)**
   - Verifies that the NCA Toolkit API is properly installed and functioning.
@@ -122,6 +147,23 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/video/trim`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/video/trim.md)**
   - Trims a video by keeping only the content between specified start and end times.
 
+- **[`/v1/video/reframe`](docs/video/reframe.md)**
+  - Turns a wide video into a tall (or square) one that follows whoever is talking.
+
+- **[`/v1/video/motion`](docs/video/motion.md)**
+  - Lays motion graphics (lower thirds, titles, stat cards, follow cards, tick lists, graphs, doodles and more) and sound effects over a video, in front of or behind the speaker, with sticker outlines and punch-ins. New pieces can be sent as their own HTML (blocks).
+
+- **[`/v1/video/cutout`](docs/video/cutout.md)**
+  - Cuts the speaker out of a video with no green screen and hands back their mask, kept for every effect that needs it.
+
+- **[`/v1/video/background`](docs/video/background.md)**
+  - Puts a new background (blur, colour, picture or video) behind the speaker.
+
+- **[`/v1/video/sync/check`](docs/video/sync_check.md)**
+  - Checks an edit against the recording it was cut from and says, join by join, whether the voice stayed on the lips.
+- **[`/v1/video/thumbnail/frames`](docs/video/thumbnail_frames.md)**
+  - Picks the frames of a video that make the best thumbnails: a big, sharp, well-lit face, spread through the video.
+
 ---
 
 ## Docker Build and Run
@@ -130,6 +172,12 @@ Each endpoint is supported by robust payload validation and detailed API documen
 
    ```bash
    docker build -t no-code-architects-toolkit .
+   ```
+
+   Or pull the prebuilt image instead of building (the build compiles FFmpeg and takes 20 to 40 minutes):
+
+   ```bash
+   docker pull ghcr.io/hamchowderr/no-code-architects-toolkit:latest
    ```
 
 ### General Environment Variables
@@ -163,8 +211,11 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **Requirement**: Mandatory if using S3-compatible storage, "None" is acceptible for some s3 providers.
 
 #### `S3_PUBLIC_URL`
-- **Purpose**: Public prefix used in returned file links instead of `S3_ENDPOINT_URL/S3_BUCKET_NAME`. Useful when uploads go to an internal endpoint (e.g. `http://minio:9000` on the same Docker network) or when the bucket is served from a custom domain (e.g. Cloudflare R2).
-- **Example**: `https://files.example.com/nca-toolkit` (MinIO, bucket in the path) or `https://files.example.com` (R2 custom domain).
+- **Purpose**: Public prefix used in returned file links instead of `S3_ENDPOINT_URL/S3_BUCKET_NAME`, for example a Cloudflare R2 custom domain.
+- **Requirement**: Optional.
+
+#### `S3_LINK_ENDPOINT_URL`
+- **Purpose**: The bucket address browsers use when `S3_ENDPOINT_URL` is an internal one (e.g. `http://minio:9000`). Signed links from `/v1/storage/sign` are made for this address.
 - **Requirement**: Optional.
 
 #### `S3_ADDRESSING_STYLE`
@@ -217,6 +268,12 @@ Saves results to a Nextcloud folder and returns a share link. Nextcloud share li
 
 ### Performance Tuning Variables
 
+#### `REDIS_URL`
+- **Purpose**: One shared job queue, so jobs with a `webhook_url` run side by side on `QUEUE_WORKERS` worker processes.
+- **Default**: not set (each Gunicorn worker keeps its own queue)
+- **Security**: on a server other apps share, give Redis a password (`redis-server --requirepass <password>`) and put it in the link: `redis://:<password>@redis:6379/0`. Jobs are stored as JSON, so nothing read from Redis is ever run as code.
+- **More**: [docs/toolkit/queue_and_transcription.md](docs/toolkit/queue_and_transcription.md), which also covers `QUEUE_WORKERS` and the faster-whisper settings. Settings most people never change are in [docs/toolkit/other_settings.md](docs/toolkit/other_settings.md).
+
 #### `MAX_QUEUE_LENGTH`
 - **Purpose**: Limits the maximum number of concurrent tasks in the queue.
 - **Default**: 0 (unlimited)
@@ -240,6 +297,15 @@ Saves results to a Nextcloud folder and returns a share link. Nextcloud share li
 - **Purpose**: Directory for temporary file storage during processing.
 - **Default**: /tmp
 - **Recommendation**: Set to a path with sufficient disk space for your expected workloads.
+
+---
+
+### Security
+
+#### `BLOCK_PRIVATE_URLS`
+- **Purpose**: Refuse links to private or internal addresses (localhost, 10.x, 192.168.x, cloud metadata, other containers on the same server), including after a redirect. Every link in a request is checked before the job starts (fields named `*_url`, and links written into FFmpeg filters), because most endpoints hand links straight to FFmpeg. Webhooks to such addresses are not sent.
+- **Default**: false, so a local setup can still read from MinIO or another container.
+- **Recommendation**: Set to `true` on any toolkit that other people send links to, such as one shared by several teams.
 
 ### Notes
 - Ensure all required environment variables are set based on the storage provider in use (GCP or S3-compatible). 

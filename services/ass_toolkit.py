@@ -20,7 +20,7 @@ import os
 import ffmpeg
 import logging
 import subprocess
-import whisper
+from services import whisper_engine
 from datetime import timedelta
 import srt
 import re
@@ -65,19 +65,48 @@ def rgb_to_ass_color(rgb_color):
 
 def generate_transcription(video_path, language='auto'):
     try:
-        model = whisper.load_model("base")
-        transcription_options = {
-            'word_timestamps': True,
-            'verbose': True,
-        }
-        if language != 'auto':
-            transcription_options['language'] = language
-        result = model.transcribe(video_path, **transcription_options)
+        result = whisper_engine.transcribe(
+            video_path,
+            language=None if language == 'auto' else language,
+            word_timestamps=True,
+        )
         logger.info(f"Transcription generated successfully for video: {video_path}")
         return result
     except Exception as e:
         logger.error(f"Error in transcription: {str(e)}")
         raise
+
+def transcription_from_segments(segments):
+    """
+    A transcript someone already made, in the shape generate_transcription returns, so the
+    video is not transcribed again. Each segment has start, end and its words (word, start,
+    end); Whisper starts every word with a space, so a word given without one gets one and
+    the captions come out the same as from a fresh transcription.
+    """
+    result = []
+    for segment in segments or []:
+        words = []
+        for w in segment.get('words') or []:
+            text = str(w.get('word', ''))
+            if not text.strip():
+                continue
+            start = float(w['start'])
+            end = max(float(w['end']), start)
+            words.append({'word': text if text[:1].isspace() else f" {text}", 'start': start, 'end': end})
+        text = segment.get('text')
+        if not isinstance(text, str) or not text.strip():
+            text = ''.join(w['word'] for w in words)
+        elif not text[:1].isspace():
+            text = f" {text}"
+        start = float(segment['start'])
+        result.append({
+            'start': start,
+            'end': max(float(segment['end']), start),
+            'text': text,
+            'words': words,
+        })
+    result.sort(key=lambda s: s['start'])
+    return {'text': ''.join(s['text'] for s in result), 'segments': result}
 
 def get_video_resolution(video_path):
     try:
@@ -315,6 +344,40 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 
 ### STYLE HANDLERS ###
 
+# How long a caption takes to pop in, in milliseconds, and how small it starts.
+POP_MS = 90
+POP_FROM = 70
+
+
+def entrance_tag(style_options):
+    """ASS override tags that make a caption pop in, or nothing when `pop` is off."""
+    if not style_options.get('pop'):
+        return ""
+    return f"{{\\fscx{POP_FROM}\\fscy{POP_FROM}\\t(0,{POP_MS},\\fscx100\\fscy100)}}"
+
+
+def apply_box(style_options):
+    """
+    Captions on a box: each line sits on a solid box in `box_color` instead of having an
+    outline. ASS draws that box with BorderStyle 3, filled with the outline colour and as
+    wide around the words as the outline width, so `box_padding` sets that width.
+    """
+    if not style_options.get('box'):
+        return style_options
+    font_size = style_options.get('font_size') or 0
+    padding = style_options.get('box_padding')
+    if padding is None:
+        padding = max(4, round(font_size * 0.2))
+    box_color = style_options.get('box_color') or '#000000'
+    return {
+        **style_options,
+        'border_style': 3,
+        'outline_color': box_color,
+        'box_color': box_color,
+        'outline_width': padding,
+        'shadow_offset': 0,
+    }
+
 def handle_classic(transcription_result, style_options, replace_dict, video_resolution):
     """
     Classic style handler: Centers the text based on position and alignment.
@@ -344,7 +407,7 @@ def handle_classic(transcription_result, style_options, replace_dict, video_reso
         processed_text = '\\N'.join(process_subtitle_text(line, replace_dict, all_caps, 0) for line in lines)
         start_time = format_ass_time(segment['start'])
         end_time = format_ass_time(segment['end'])
-        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}"
+        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}" + entrance_tag(style_options)
         events.append(f"Dialogue: 0,{start_time},{end_time},Default,,0,0,0,,{position_tag}{processed_text}")
     logger.info(f"Handled {len(events)} dialogues in classic style.")
     return "\n".join(events)
@@ -406,7 +469,7 @@ def handle_karaoke(transcription_result, style_options, replace_dict, video_reso
         dialogue_text = '\\N'.join(lines_content)
         start_time = format_ass_time(words[0]['start'])
         end_time = format_ass_time(words[-1]['end'])
-        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}"
+        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}" + entrance_tag(style_options)
         events.append(f"Dialogue: 0,{start_time},{end_time},Default,,0,0,0,,{position_tag}{{\\c{word_color}}}{dialogue_text}")
     logger.info(f"Handled {len(events)} dialogues in karaoke style.")
     return "\n".join(events)
@@ -590,7 +653,7 @@ def handle_word_by_word(transcription_result, style_options, replace_dict, video
                     continue
                 start_time = format_ass_time(w_info['start'])
                 end_time = format_ass_time(w_info['end'])
-                position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}"
+                position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}" + entrance_tag(style_options)
                 events.append(f"Dialogue: 0,{start_time},{end_time},Default,,0,0,0,,{position_tag}{{\\c{word_color}}}{w}")
     logger.info(f"Handled {len(events)} dialogues in word-by-word style.")
     return "\n".join(events)
@@ -632,6 +695,7 @@ def srt_to_ass(transcription_result, style_type, settings, replace_dict, video_r
 
     if style_options['font_size'] is None:
         style_options['font_size'] = int(video_resolution[1] * 0.05)
+    style_options = apply_box(style_options)
 
     ass_header = generate_ass_header(style_options, video_resolution)
     if isinstance(ass_header, dict) and 'error' in ass_header:
@@ -741,7 +805,7 @@ def normalize_exclude_time_ranges(exclude_time_ranges):
         norm.append({"start": start, "end": end})
     return norm
 
-def generate_ass_captions_v1(video_url, captions, settings, replace, exclude_time_ranges, job_id, language='auto', PlayResX=None, PlayResY=None):
+def generate_ass_captions_v1(video_url, captions, settings, replace, exclude_time_ranges, job_id, language='auto', PlayResX=None, PlayResY=None, segments=None):
     """
     Captioning process with transcription fallback and multiple styles.
     Integrates with the updated logic for positioning and alignment.
@@ -800,14 +864,20 @@ def generate_ass_captions_v1(video_url, captions, settings, replace, exclude_tim
         else:
             captions_content = None
 
-        # Download the video
-        try:
-            video_path = download_file(video_url, LOCAL_STORAGE_PATH)
-            logger.info(f"Job {job_id}: Video downloaded to {video_path}")
-        except Exception as e:
-            logger.error(f"Job {job_id}: Video download error: {str(e)}")
-            # For non-font errors, do NOT include available_fonts
-            return {"error": str(e)}
+        # Download the video. With a transcript given and the canvas size known, nothing is
+        # read from the video, so it is not downloaded at all.
+        needs_video = not (segments is not None and not captions_content and PlayResX is not None and PlayResY is not None)
+        video_path = None
+        if needs_video:
+            try:
+                video_path = download_file(video_url, LOCAL_STORAGE_PATH)
+                logger.info(f"Job {job_id}: Video downloaded to {video_path}")
+            except Exception as e:
+                logger.error(f"Job {job_id}: Video download error: {str(e)}")
+                # For non-font errors, do NOT include available_fonts
+                return {"error": str(e)}
+        else:
+            logger.info(f"Job {job_id}: Transcript and canvas size given; the video is not downloaded.")
 
         # Get video resolution, unless provided
         if PlayResX is not None and PlayResY is not None:
@@ -841,6 +911,12 @@ def generate_ass_captions_v1(video_url, captions, settings, replace, exclude_tim
                 # Generate ASS based on chosen style
                 subtitle_content = process_subtitle_events(transcription_result, style_type, style_options, replace_dict, video_resolution)
                 subtitle_type = 'ass'
+        elif segments is not None:
+            # A transcript with word times came with the request: no need to hear it again.
+            logger.info(f"Job {job_id}: Using the {len(segments)} transcript segments given.")
+            transcription_result = transcription_from_segments(segments)
+            subtitle_content = process_subtitle_events(transcription_result, style_type, style_options, replace_dict, video_resolution)
+            subtitle_type = 'ass'
         else:
             # No captions provided, generate transcription
             logger.info(f"Job {job_id}: No captions provided, generating transcription.")

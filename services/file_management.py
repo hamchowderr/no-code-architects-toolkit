@@ -16,7 +16,10 @@
 
 
 
+import ipaddress
+import re
 import os
+import socket
 import uuid
 import requests
 from urllib.parse import urlparse, parse_qs
@@ -87,6 +90,105 @@ def _download_nextcloud(url, storage_path, file_id):
         raise
     finally:
         response.close()
+MAX_REDIRECTS = 5
+
+
+def private_urls_blocked():
+    return os.environ.get("BLOCK_PRIVATE_URLS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _is_private_ip(ip):
+    ip = ipaddress.ip_address(ip)
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return not ip.is_global or ip in ipaddress.ip_network("100.64.0.0/10")
+
+
+def url_problem(url):
+    """Why a link may not be downloaded, or None. Private addresses only count when
+    BLOCK_PRIVATE_URLS is on."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return "Only http and https links can be downloaded."
+    if not private_urls_blocked():
+        return None
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except socket.gaierror:
+        return f"{parsed.hostname} could not be found."
+    if any(_is_private_ip(info[4][0].split("%")[0]) for info in infos):
+        return f"{parsed.hostname} is a private address, which this toolkit does not download from."
+    return None
+
+
+def safe_get(url, **kwargs):
+    """requests.get that checks the link, and every redirect, with url_problem."""
+    for _ in range(MAX_REDIRECTS + 1):
+        problem = url_problem(url)
+        if problem:
+            raise ValueError(problem)
+        response = requests.get(url, allow_redirects=False, **kwargs)
+        if response.is_redirect and response.headers.get("location"):
+            url = requests.compat.urljoin(url, response.headers["location"])
+            response.close()
+            continue
+        return response
+    raise ValueError("The link redirects too many times.")
+
+
+LINK_IN_TEXT = re.compile(r"https?://(?:\[[0-9a-f:.]+\])?[^\s'\"\\\]\[;,]*", re.I)
+
+
+def _links(value, key=""):
+    """Every link a request names: values under a key with "url" in it, and links written
+    into a filter graph (subtitles='https://...')."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _links(v, str(k).lower())
+    elif isinstance(value, list):
+        for v in value:
+            yield from _links(v, key)
+    elif isinstance(value, str):
+        if "url" in key:
+            if re.match(r"^\s*[a-z][a-z0-9+.-]*://", value, re.I):
+                yield value.strip()
+        elif key == "filter" or key == "argument":
+            yield from LINK_IN_TEXT.findall(value)
+
+
+def redirect_problem(url):
+    """Follows a link's redirects without downloading it and checks each address. A server
+    that refuses the check is left to the download itself."""
+    for _ in range(MAX_REDIRECTS):
+        try:
+            response = requests.head(url, allow_redirects=False, timeout=(5, 10))
+        except requests.RequestException:
+            return None
+        location = response.headers.get("location") if response.is_redirect else None
+        response.close()
+        if not location:
+            return None
+        url = requests.compat.urljoin(url, location)
+        problem = url_problem(url)
+        if problem:
+            return problem
+    return "The link redirects too many times."
+
+
+def payload_url_problem(data):
+    """Why a request's links may not be used, or None. Most endpoints hand links straight
+    to FFmpeg or ffprobe, which fetch them on their own, so every link is checked here,
+    before any work starts, and not only those the toolkit downloads itself."""
+    if not private_urls_blocked():
+        return None
+    for url in _links(data):
+        # The Nextcloud server the operator configured may well be on a private network.
+        if nextcloud.is_nextcloud_url(url):
+            continue
+        problem = url_problem(url) or redirect_problem(url)
+        if problem:
+            return problem
+    return None
 
 
 def download_file(url, storage_path="/tmp/"):
@@ -103,7 +205,7 @@ def download_file(url, storage_path="/tmp/"):
     local_filename = os.path.join(storage_path, f"{file_id}{extension}")
 
     try:
-        response = requests.get(url, stream=True)
+        response = safe_get(url, stream=True, timeout=(10, 300))
         response.raise_for_status()
 
         with open(local_filename, 'wb') as f:

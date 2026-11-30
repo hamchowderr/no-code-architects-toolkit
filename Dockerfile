@@ -1,5 +1,6 @@
-# Base image
-FROM python:3.10-slim
+# Base image. Python 3.11 or newer: yt-dlp needs it since 2026.10.26, and on 3.10 pip
+# quietly keeps an old yt-dlp that YouTube no longer answers ("No video formats found").
+FROM python:3.11-slim
 
 # Install system dependencies, build tools, and libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -64,15 +65,18 @@ RUN git clone https://github.com/Haivision/srt.git && \
     make install && \
     cd ../.. && rm -rf srt
 
-# Install SVT-AV1 from source
-RUN git clone https://gitlab.com/AOMediaCodec/SVT-AV1.git && \
-    cd SVT-AV1 && \
-    git checkout v0.9.0 && \
-    cd Build && \
-    cmake .. && \
-    make -j$(nproc) && \
-    make install && \
-    cd ../.. && rm -rf SVT-AV1
+# Install SVT-AV1 0.9 from source on Intel/AMD, as before. On ARM (Apple chips, Ampere,
+# Graviton, Raspberry Pi) FFmpeg uses Debian's own SVT-AV1 (libsvtav1enc-dev, above).
+RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+      git clone https://gitlab.com/AOMediaCodec/SVT-AV1.git && \
+      cd SVT-AV1 && \
+      git checkout v0.9.0 && \
+      cd Build && \
+      cmake .. && \
+      make -j$(nproc) && \
+      make install && \
+      cd ../.. && rm -rf SVT-AV1; \
+    fi
 
 # Install libvmaf from source
 RUN git clone https://github.com/Netflix/vmaf.git && \
@@ -117,9 +121,12 @@ RUN git clone https://github.com/libass/libass.git && \
 RUN git clone https://git.ffmpeg.org/ffmpeg.git ffmpeg && \
     cd ffmpeg && \
     git checkout n7.0.2 && \
-    PKG_CONFIG_PATH="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/local/lib/pkgconfig" \
+    # The system library folder is named after the processor (x86_64-linux-gnu or
+    # aarch64-linux-gnu), so the same file builds for Intel/AMD and for ARM.
+    LIBDIR="/usr/lib/$(gcc -dumpmachine)" && \
+    PKG_CONFIG_PATH="$LIBDIR/pkgconfig:/usr/local/lib/pkgconfig" \
     CFLAGS="-I/usr/include/freetype2" \
-    LDFLAGS="-L/usr/lib/x86_64-linux-gnu" \
+    LDFLAGS="-L$LIBDIR" \
     ./configure --prefix=/usr/local \
         --enable-gpl \
         --enable-pthreads \
@@ -146,7 +153,7 @@ RUN git clone https://git.ffmpeg.org/ffmpeg.git ffmpeg && \
         --enable-libsrt \
         --enable-filter=drawtext \
         --extra-cflags="-I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include" \
-        --extra-ldflags="-L/usr/lib/x86_64-linux-gnu -lfreetype -lfontconfig" \
+        --extra-ldflags="-L$LIBDIR -lfreetype -lfontconfig" \
         --enable-gnutls \
     && make -j$(nproc) && \
     make install && \
@@ -155,11 +162,32 @@ RUN git clone https://git.ffmpeg.org/ffmpeg.git ffmpeg && \
 # Add /usr/local/bin to PATH (if not already included)
 ENV PATH="/usr/local/bin:${PATH}"
 
+# Noto fonts for the scripts the fonts below lack (Devanagari, Thai, Bengali, Tamil, Hebrew,
+# Korean, Japanese, Simplified Chinese and the rest), so captions in any language draw
+# instead of showing empty boxes. Installed after the FFmpeg build so changing them never
+# rebuilds it.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-noto-core \
+    fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy fonts into the custom fonts directory
 COPY ./fonts /usr/share/fonts/custom
 
 # Rebuild the font cache so that fontconfig can see the custom fonts
 RUN fc-cache -f -v
+
+# Node.js and HyperFrames (Apache-2.0, open source), which draws /v1/video/motion's pieces
+# in the Chromium that Playwright installs below
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    npm install -g hyperframes@0.9.70 && \
+    npm cache clean --force
+ENV HYPERFRAMES_NO_TELEMETRY=1 \
+    HYPERFRAMES_TELEMETRY_DISABLED=1 \
+    HYPERFRAMES_SKIP_SKILLS=1 \
+    DO_NOT_TRACK=1
 
 # Set work directory
 WORKDIR /app
@@ -176,23 +204,37 @@ COPY requirements.txt .
 # Install Python dependencies, upgrade pip 
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt && \
-    pip install openai-whisper && \
-    pip install playwright && \
-    pip install jsonschema 
+    pip install playwright
 
 # Create the appuser 
 RUN useradd -m appuser 
 
 # Give appuser ownership of the /app directory (including whisper_cache)
-RUN chown appuser:appuser /app 
+RUN chown -R appuser:appuser /app
 
 # Important: Switch to the appuser before downloading the model
 USER appuser
 
-RUN python -c "import os; print(os.environ.get('WHISPER_CACHE_DIR')); import whisper; whisper.load_model('base')"
+# Download the faster-whisper model now so the first transcription does not wait for it
+RUN python -c "import os; from faster_whisper import WhisperModel; WhisperModel(os.environ.get('WHISPER_MODEL', 'base'), device='cpu', compute_type='int8', download_root=os.environ['WHISPER_CACHE_DIR'])"
+
+# Download the picture model for /v1/media/look (CLIP, about 150 MB, checked by SHA-256)
+ENV LOOK_MODEL_DIR=/app/look_models
+COPY models/look/fetch.py /tmp/fetch_look.py
+RUN python /tmp/fetch_look.py ${LOOK_MODEL_DIR}
 
 # Install Playwright Chromium browser as appuser
 RUN playwright install chromium
+
+# yt-dlp has to keep up with the sites it reads (YouTube changes every few weeks), so every
+# build takes its newest release here. The build passes a new YTDLP_REFRESH each time, which
+# reruns only this small step and leaves the layers above cached.
+USER root
+ARG YTDLP_REFRESH=none
+RUN echo "yt-dlp refresh ${YTDLP_REFRESH}" && \
+    pip install --no-cache-dir --upgrade "yt-dlp[default,curl-cffi]" && \
+    python -c "import yt_dlp; print('yt-dlp', yt_dlp.version.__version__)"
+USER appuser
 
 # Copy the rest of the application code
 COPY . .
@@ -203,15 +245,5 @@ EXPOSE 8080
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
 
-RUN echo '#!/bin/bash\n\
-gunicorn --bind 0.0.0.0:8080 \
-    --workers ${GUNICORN_WORKERS:-2} \
-    --timeout ${GUNICORN_TIMEOUT:-300} \
-    --worker-class sync \
-    --keep-alive 80 \
-    --config gunicorn.conf.py \
-    app:app' > /app/run_gunicorn.sh && \
-    chmod +x /app/run_gunicorn.sh
-
-# Run the shell script
-CMD ["/app/run_gunicorn.sh"]
+# run.sh starts Gunicorn, plus the Redis queue workers when REDIS_URL is set
+CMD ["bash", "/app/run.sh"]

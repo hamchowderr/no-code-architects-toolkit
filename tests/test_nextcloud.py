@@ -9,7 +9,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault('API_KEY', 'test-key')
 
-from tests.fake_nextcloud import FakeNextcloud  # noqa: E402
+from fake_nextcloud import FakeNextcloud  # noqa: E402
 from services import nextcloud  # noqa: E402
 from services.nextcloud import NextcloudError  # noqa: E402
 from services.file_management import download_file  # noqa: E402

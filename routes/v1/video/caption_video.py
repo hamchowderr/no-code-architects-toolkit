@@ -70,7 +70,11 @@ logger = logging.getLogger(__name__)
                 "outline_width": {"type": "integer"},
                 "spacing": {"type": "integer"},
                 "angle": {"type": "integer"},
-                "shadow_offset": {"type": "integer"}
+                "shadow_offset": {"type": "integer"},
+                "box": {"type": "boolean"},
+                "box_color": {"type": "string"},
+                "box_padding": {"type": "integer", "minimum": 0, "maximum": 200},
+                "pop": {"type": "boolean"}
             },
             "additionalProperties": False
         },

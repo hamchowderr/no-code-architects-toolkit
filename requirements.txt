@@ -2,12 +2,10 @@ Flask
 Werkzeug
 requests
 ffmpeg-python
-openai-whisper
 gunicorn
 APScheduler
 srt
 numpy
-torch
 google-auth
 google-auth-oauthlib
 google-auth-httplib2
@@ -19,4 +17,19 @@ psutil
 boto3
 Pillow
 matplotlib
-yt-dlp
+# curl-cffi lets yt-dlp look like a browser where a site asks for that (Dailymotion);
+# default brings yt-dlp-ejs, which solves YouTube's JavaScript puzzle with Node.
+yt-dlp[default,curl-cffi]
+jsonschema
+faster-whisper>=1.1,<2
+# faster-whisper 1.2 calls av.open(metadata_errors=...), which PyAV 16+ no longer accepts
+av>=11,<16
+redis>=5,<9
+rq>=2.0,<4
+# /v1/video/reframe: YuNet face finding (OpenCV) and the speaker model (ONNX Runtime, also used by faster-whisper)
+opencv-python-headless>=4.8,<5
+onnxruntime>=1.16,<2
+# /v1/video/cutout: runs the MediaPipe Selfie Segmenter (models/cutout) without the rest of MediaPipe
+ai-edge-litert>=1.4,<3
+# /v1/image/thumbnail and /v1/image/screenshot/webpage draw pages with Chromium
+playwright>=1.40,<2

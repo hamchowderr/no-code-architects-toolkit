@@ -1,52 +1,51 @@
 name: Tests
 on:
-  pull_request:
   push:
-    branches:
-      - main
-      - build
-permissions:
-  contents: read
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [main, build]
+  pull_request:
+
 jobs:
-  pytest:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          # Same Python as the Docker image
-          python-version: '3.10'
+          python-version: "3.11"
           cache: pip
-          cache-dependency-path: requirements.txt
-
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-
-      - name: Install dependencies
-        run: |
-          # The tests stub Whisper, so skip it and PyTorch (several GB) here.
-          # The Docker image still installs both.
-          grep -vE '^(torch|openai-whisper)$' requirements.txt > requirements-ci.txt
-          python -m pip install --upgrade pip
-          pip install -r requirements-ci.txt jsonschema pytest
-
+      - name: System packages (FFmpeg, Redis)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg redis-server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: HyperFrames (draws /v1/video/motion's pieces)
+        run: npm install -g hyperframes@0.9.70
+      - name: Python packages
+        run: pip install -r requirements.txt fakeredis pytest "moto[server]" playwright
+      - name: Cache Whisper models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-tiny-v1
+      - name: Cache the picture model
+        uses: actions/cache@v4
+        with:
+          path: models/look
+          key: look-clip-b32-6b7c523
+      - name: Picture model
+        run: python models/look/fetch.py
       - name: Run tests
-        run: pytest tests/ -v
+        env:
+          HYPERFRAMES_BROWSER_PATH: /usr/bin/google-chrome
+          REQUIRE_HYPERFRAMES: "1"
+          HYPERFRAMES_NO_TELEMETRY: "1"
+          DO_NOT_TRACK: "1"
+        run: python -m pytest tests -v
 
   compose-config:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
+      - uses: actions/checkout@v4
       - name: Check docker-compose.nextcloud.n8n.yml
         run: |
           cp .env.nextcloud.n8n.example .env.nextcloud.n8n

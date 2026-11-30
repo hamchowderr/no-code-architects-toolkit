@@ -9,6 +9,8 @@ Installation of No Code Architect Toolkit with Docker offers the following advan
 > If your domain/subdomain is already pointed to the server, start at step 2.  
 > If you have already installed Docker and Docker-Compose, start at step 3.
 
+The image this guide pulls (`ghcr.io/hamchowderr/no-code-architects-toolkit`) is published for Intel/AMD and for ARM (Apple-chip Macs such as the Mac Mini, Graviton and Ampere servers). Docker picks the right one by itself, so the same steps work on Linux, on a Mac with Docker Desktop and on Windows with Docker Desktop.
+
 ---
 
 ## 1. DNS Setup
@@ -82,7 +84,7 @@ services:
       - traefik_data:/letsencrypt
       - /var/run/docker.sock:/var/run/docker.sock:ro
   ncat:
-    image: stephengpope/no-code-architects-toolkit:latest
+    image: ghcr.io/hamchowderr/no-code-architects-toolkit:latest
     env_file:
       - .env
     labels:
@@ -94,9 +96,21 @@ services:
     volumes:
       - storage:/var/www/html/storage/app
       - logs:/var/www/html/storage/logs
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    restart: unless-stopped
+    depends_on:
+      - redis
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
     restart: unless-stopped
 
 volumes:
+  redis_data:
+    driver: local
   traefik_data:
     driver: local
   storage:
