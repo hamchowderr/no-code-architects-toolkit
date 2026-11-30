@@ -228,6 +228,7 @@ The main application context (`app.py`) includes error handling for the processi
 - The `metadata` object is optional and can be used to request specific metadata for the output files.
 - The `webhook_url` parameter is required and specifies the URL where the response should be sent.
 - The `id` parameter is required and should be a unique identifier for the request.
+- Filters can't read files on the server. A file a filter needs comes in as a link, which is downloaded first: `subtitles` and `ass` take a caption file, and `lut3d` takes a colour table (a 3D LUT in `.cube` format, as Premiere, DaVinci Resolve, Final Cut and CapCut export), for example `[0:v]lut3d='https://example.com/film.cube'[v]`. The link may end in anything; the file must be a `.cube` table of 2 to 65 points a side and under 12 MB, or the request fails with a 400 that says why.
 
 ## 7. Common Issues
 
