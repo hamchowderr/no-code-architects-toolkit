@@ -30,6 +30,8 @@ import html
 import re
 from urllib.parse import quote
 
+from . import blocks
+
 # type -> (default length in seconds, sound it plays by default, shortest, longest)
 PIECES = {
     "lower_third": (4.0, "slide", 2.0, 10.0),
@@ -141,6 +143,10 @@ def piece_html(index, piece, t0):
     design = f" d-{piece['design']}" if piece.get("design") in DESIGNS.get(kind, ()) else ""
     clip = f'class="clip p p-{kind}{design}" data-start="{t0:.3f}" data-duration="{d:.3f}" data-track-index="{index + 1}" {style}'
 
+    if kind == "block":
+        # A block sent as its own HTML (blocks.py); its CSS is scoped to this clip.
+        markup, _, key = blocks.render(piece["block"], piece["_values"])
+        return f'<div class="clip p p-block {key}" data-start="{t0:.3f}" data-duration="{d:.3f}" data-track-index="{index + 1}" {style}>{markup}</div>'
     if kind == "lower_third":
         inner = f'<div class="lt"><div class="lt-name a-up">{title}</div>'
         if sub:
@@ -358,6 +364,12 @@ def sheet_html(pieces, width, height, style, total):
         t += piece["duration"]
 
     css = CSS.replace("__U__", f"{unit:.3f}px")
+    scoped = {}
+    for piece in pieces:
+        if piece["type"] == "block":
+            _, block_css, key = blocks.render(piece["block"], piece["_values"])
+            scoped.setdefault(key, block_css)
+    css += "\n".join(scoped.values())
     return f"""<!doctype html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width={width}, height={height}">
 <style>

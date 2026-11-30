@@ -27,7 +27,7 @@ from services.cloud_storage import upload_file
 from services.file_management import download_file
 from services.v1.video import cutout
 from services.v1.video import motion as service
-from services.v1.video.motion import speaker_fx
+from services.v1.video.motion import blocks, speaker_fx
 from services.v1.video.motion.pieces import DESIGNS, DOODLES, LOOKS, PIECES
 
 v1_video_motion_bp = Blueprint("v1_video_motion", __name__)
@@ -39,6 +39,35 @@ TEXT = {"type": "string", "maxLength": 200}
 COLOR = {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}
 WINDOW = {"start": {"type": "number", "minimum": 0}, "duration": {"type": "number", "exclusiveMinimum": 0}}
 
+# A motion piece sent as its own HTML (services/v1/video/motion/blocks.py).
+BLOCK = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "maxLength": 80},
+        "html": {"type": "string", "minLength": 1, "maxLength": blocks.MAX_HTML},
+        "seconds": {"type": "number", "minimum": 0.3, "maximum": 600},
+        "sound": {"type": ["string", "null"], "enum": [*service.SOUNDS, None]},
+        "fields": {
+            "type": "array",
+            "maxItems": blocks.MAX_FIELDS,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "pattern": blocks.FIELD_NAME.pattern},
+                    "kind": {"type": "string", "enum": list(blocks.FIELD_KINDS)},
+                    "label": {"type": "string", "maxLength": 80},
+                    "default": {"type": ["string", "number", "array"]},
+                    "optional": {"type": "boolean"},
+                },
+                "required": ["name"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["html"],
+    "additionalProperties": False,
+}
+
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -49,7 +78,19 @@ SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "type": {"type": "string", "enum": list(PIECES)},
+                    "type": {"type": "string", "enum": [*PIECES, "block"]},
+                    "block": BLOCK,
+                    "fields": {
+                        "type": "object",
+                        "maxProperties": blocks.MAX_FIELDS,
+                        "additionalProperties": {
+                            "oneOf": [
+                                {"type": "string", "maxLength": 2000},
+                                {"type": "number"},
+                                {"type": "array", "maxItems": blocks.MAX_ITEMS, "items": {"type": "string", "maxLength": blocks.MAX_TEXT}},
+                            ]
+                        },
+                    },
                     "start": {"type": "number", "minimum": 0},
                     "duration": {"type": "number", "exclusiveMinimum": 0},
                     "title": TEXT,
@@ -213,4 +254,6 @@ def catalog():
         "speaker": {name: {"duration": speaker_fx.DEFAULT_SECONDS[name]} for name in speaker_fx.STYLES},
         "sounds": list(service.SOUNDS),
         "sync": service.SYNC,
+        # Pieces sent as their own HTML ("type": "block").
+        "blocks": {"field_kinds": list(blocks.FIELD_KINDS), "max_html": blocks.MAX_HTML, "max_fields": blocks.MAX_FIELDS},
     }, 200

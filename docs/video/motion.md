@@ -83,7 +83,7 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 
 ### Pieces
 
-Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, design?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none. `sound_url` plays your own sound file instead, even when `piece_sounds` is off.
+Each piece is `{type, start, block?, fields?, duration?, title?, subtitle?, image?, images?, items?, shape?, design?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none. `sound_url` plays your own sound file instead, even when `piece_sounds` is off.
 
 | `type` | `title` | `subtitle` | Length (default, shortest to longest) | Sound |
 |---|---|---|---|---|
@@ -114,6 +114,39 @@ More sounds, from SoundKit (CC0), for sound kits that swap the set above for ano
 Some sounds hit a little after they start (a whoosh peaks, a riser builds). For those the toolkit starts the file early, so the hit lands on the time asked for; `GET /v1/video/motion/catalog` lists each one's hit point in seconds under `sync`.
 
 `GET /v1/video/motion/catalog` lists the piece types, looks and sounds this toolkit has.
+
+### Blocks: pieces sent as their own HTML
+
+A piece with `"type": "block"` brings its own design, so a new effect needs no new toolkit. It is drawn on the same sheet as the pieces above, behind or in front of the speaker like any of them.
+
+```json
+{
+  "type": "block",
+  "start": 2,
+  "block": {
+    "name": "Name Tag",
+    "seconds": 3,
+    "sound": "pop",
+    "html": "<style>.tag{position:absolute;left:var(--side);bottom:var(--lt-bottom);background:{{color}};color:var(--ink);font:800 calc(var(--u)*5) var(--font);padding:calc(var(--u)*1) calc(var(--u)*2);animation:in .4s ease-out var(--t0) both}@keyframes in{from{transform:translateY(40%);opacity:0}}</style><div class='tag'>{{name}}</div>",
+    "fields": [{"name": "name", "kind": "text"}, {"name": "color", "kind": "color", "default": "#46e5b7"}]
+  },
+  "fields": {"name": "Ana Silva"}
+}
+```
+
+- `block.html` is a piece of HTML with one `<style>` at its top level. `{{field}}` fills in a field; `{{#list}}...{{item}}...{{/list}}` repeats for each item of an `items` field (`{{i}}` is its number, from 0).
+- `block.fields` names each field and its `kind`: `text`, `number`, `color` (`#rrggbb`), `font` (a font name), `image` or `logo` (a picture's link, fetched by the toolkit), or `items` (a list of up to 12 lines). A field may have a `default`, and `"optional": true` lets it be empty. `fields` on the piece holds the values.
+- `block.seconds` is the default length (3 s if left out; 0.3 s to 600 s), and `block.sound` the sound it plays (none if left out).
+- In its CSS, `:scope` is the piece itself. The block can use the sheet's CSS variables: `--u` (1% of the frame's short side), `--accent`, `--text`, `--ink`, `--font` (from `style`), `--d` (the piece's length), `--t0` (always `0s`), `--side` and `--lt-bottom` (the safe margins), and the `.tall` class on a vertical frame.
+
+What a block may not do, so a block from anyone is safe to draw:
+
+- Animate with plain CSS only: no `<script>`, no `on...` attributes, no `<iframe>`, `<video>`, `<audio>`, `<link>` or forms.
+- Fetch nothing: links (`src`, `href`, `url()`) are a picture field (`{{photo}}`), a `data:image/` picture or `#id`. `@import` and other links are refused.
+- Put only colour, font, number and picture fields in its CSS, never words.
+- Close its tags in order and keep `<style>` at the top level.
+
+Each block's CSS is kept to its own piece (`@scope`) and its `@keyframes` are renamed, so two blocks can share class or animation names. A block that breaks a rule is refused with a 400 that says which rule. `GET /v1/video/motion/catalog` lists the field kinds under `blocks`.
 
 ## Example
 
