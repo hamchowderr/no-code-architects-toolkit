@@ -18,6 +18,18 @@ A piece with `"layer": "behind"` is drawn between the background and the person,
 
 The same mask draws outlines around the person (`outlines`): a thin hand-drawn line that redraws itself a few times a second (`sketch`, the default) or a solid ring hugging them (`sticker`). Punch-ins (`zooms`) work on any video and need no mask.
 
+### Speaker effects
+
+`speaker` effects are short moments built from the mask, drawn by FFmpeg before any piece, outline or move (so those go on top). Each covers its own window and eases in and out; the rest of the video is untouched.
+
+| `style` | What it does | Default length | Options |
+|---|---|---|---|
+| `echo` | Tinted copies of the speaker's head and shoulders fan out to both sides, one after another, while the room dims | 2.5 s | `count` 1 to 5 (default 3), `color` (default `#7c5cff`) |
+| `focus` | A rack focus: the room goes soft while the speaker stays sharp, or with `"target": "speaker"` the speaker goes soft over a sharp room | 2.5 s | `target`: `room` (default) or `speaker` |
+| `lineup` | Smaller copies of the speaker slide out to both sides, each playing a beat behind the last | 2.5 s | `count` 2 to 6, in pairs (default 4) |
+| `layers` | The shot comes apart: the room drops back as a card on a plain colour, two glass panes with pale copies of the speaker hang between, and the speaker stays in front | 3 s | `color` behind the card (default `#14141c`) |
+| `double` | A double exposure: the speaker on a plain colour, their face their own, a picture showing through them from the chin down | 3 s | `image` (a picture link; without one, their own room, softened), `color` (default `#efe9df`) |
+
 ## Request
 
 `POST /v1/video/motion` with the `X-API-Key` header.
@@ -31,9 +43,10 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 | `style.accent` | `#rrggbb` | `#46e5b7` | Accent colour (use the brand colour) |
 | `style.text` | `#rrggbb` | `#ffffff` | Text colour |
 | `style.font` | font name | look's font | Any font installed on the toolkit or on Google Fonts |
-| `mask_url` | string | | The speaker's mask from `/v1/video/cutout`. Only used by behind pieces and outlines |
+| `mask_url` | string | | The speaker's mask from `/v1/video/cutout`. Only used by behind pieces, outlines, mask camera moves and speaker effects |
 | `outlines` | array, up to 50 | `[]` | Outlines around the person: `{start?, duration?, style?, color?, width?}`. `style` is `sketch` (default) or `sticker`. No `duration` runs to the end. `width` is a percent of the frame's short side (0.3 to 4; default 0.45 for sketch, 1.4 for sticker), `color` defaults to white |
 | `zooms` | array, up to 200 | `[]` | Camera moves: `{start, duration, style?, scale?, focus_y?}`. `style`: `punch` (default, a quick push in), `through` (a push into the face that speeds up and blurs at its end, for a cut; default scale 2.4), `dolly` (the room pushes in behind the speaker while they stay the same size) `pop` (the video shrinks to a card on a dark, blurred room and the speaker breaks out over its top edge), `inset` (a picture from `image`, such as an app screen, fills the frame and the speaker stands small at its bottom; `scale` 0.25 to 1, default 0.55), `paper` (the room turns to plain paper behind the speaker, with behind pieces still showing) or `pullout` (the whole video pulls back from full frame to a card on the picture in `image`). `dolly`, `pop`, `inset` and `paper` need the speaker's mask: the room behind them is painted in from one still. `scale` 1 to 2.5 (default 1.3). `focus_y` is how far down the frame to zoom into, 0 (top) to 1 (bottom), default 0.35. Moves cannot overlap |
+| `speaker` | array, up to 50 | `[]` | Speaker effects: `{style, start, duration?, count?, color?, target?, image?}`, see above. Need the speaker's mask. Effects cannot overlap; lengths are kept between 0.8 and 12 seconds |
 | `sound_volume` | number, 0 to 2 | `1` | Scales every sound; `0` mutes them all |
 | `piece_sounds` | boolean | `true` | Whether pieces play their own sound |
 | `webhook_url` | string | | Send the answer here when done (recommended) |
@@ -107,7 +120,7 @@ Behind the speaker, with a sketch outline and a punch-in:
 ## Answer
 
 ```json
-{"file_url": "https://.../<job>_motion.mp4", "pieces": 4, "behind": 0, "outlines": 0, "zooms": 0, "sounds": 5, "duration": 32.6, "width": 1080, "height": 1920, "seconds": 64.2}
+{"file_url": "https://.../<job>_motion.mp4", "pieces": 4, "behind": 0, "outlines": 0, "zooms": 0, "speaker": 0, "sounds": 5, "duration": 32.6, "width": 1080, "height": 1920, "seconds": 64.2}
 ```
 
 When the toolkit had to cut the speaker out itself, the answer also has `mask_url`.
@@ -119,6 +132,8 @@ Phone videos filmed on their side are turned the right way up first, so the piec
 ## Speed
 
 On 4 CPUs, drawing takes roughly 3 seconds per second of graphics, plus about 10 seconds to start. Nine pieces on a 33-second tall video took about 85 seconds.
+
+Speaker effects take about 4 to 10 seconds per effect on a tall 1080 by 1920 video, plus one extra encode of the video.
 
 ## Setup
 

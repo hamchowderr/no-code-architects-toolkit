@@ -21,7 +21,7 @@ jobs:
       - name: HyperFrames (draws /v1/video/motion's pieces)
         run: npm install -g hyperframes@0.9.70
       - name: Python packages
-        run: pip install -r requirements.txt fakeredis pytest "moto[server]"
+        run: pip install -r requirements.txt fakeredis pytest "moto[server]" playwright
       - name: Cache Whisper models
         uses: actions/cache@v4
         with:

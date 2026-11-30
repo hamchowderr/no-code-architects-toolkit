@@ -71,6 +71,7 @@ def test_readme_lists_every_fork_endpoint():
         "/v1/audio/beats",
         "/v1/video/reframe",
         "/v1/video/motion",
+        "/v1/image/carousel",
         "/v1/storage/",
     ]:
         assert endpoint in readme, endpoint
