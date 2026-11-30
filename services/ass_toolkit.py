@@ -340,6 +340,40 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 
 ### STYLE HANDLERS ###
 
+# How long a caption takes to pop in, in milliseconds, and how small it starts.
+POP_MS = 90
+POP_FROM = 70
+
+
+def entrance_tag(style_options):
+    """ASS override tags that make a caption pop in, or nothing when `pop` is off."""
+    if not style_options.get('pop'):
+        return ""
+    return f"{{\\fscx{POP_FROM}\\fscy{POP_FROM}\\t(0,{POP_MS},\\fscx100\\fscy100)}}"
+
+
+def apply_box(style_options):
+    """
+    Captions on a box: each line sits on a solid box in `box_color` instead of having an
+    outline. ASS draws that box with BorderStyle 3, filled with the outline colour and as
+    wide around the words as the outline width, so `box_padding` sets that width.
+    """
+    if not style_options.get('box'):
+        return style_options
+    font_size = style_options.get('font_size') or 0
+    padding = style_options.get('box_padding')
+    if padding is None:
+        padding = max(4, round(font_size * 0.2))
+    box_color = style_options.get('box_color') or '#000000'
+    return {
+        **style_options,
+        'border_style': 3,
+        'outline_color': box_color,
+        'box_color': box_color,
+        'outline_width': padding,
+        'shadow_offset': 0,
+    }
+
 def handle_classic(transcription_result, style_options, replace_dict, video_resolution):
     """
     Classic style handler: Centers the text based on position and alignment.
@@ -369,7 +403,7 @@ def handle_classic(transcription_result, style_options, replace_dict, video_reso
         processed_text = '\\N'.join(process_subtitle_text(line, replace_dict, all_caps, 0) for line in lines)
         start_time = format_ass_time(segment['start'])
         end_time = format_ass_time(segment['end'])
-        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}"
+        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}" + entrance_tag(style_options)
         events.append(f"Dialogue: 0,{start_time},{end_time},Default,,0,0,0,,{position_tag}{processed_text}")
     logger.info(f"Handled {len(events)} dialogues in classic style.")
     return "\n".join(events)
@@ -431,7 +465,7 @@ def handle_karaoke(transcription_result, style_options, replace_dict, video_reso
         dialogue_text = '\\N'.join(lines_content)
         start_time = format_ass_time(words[0]['start'])
         end_time = format_ass_time(words[-1]['end'])
-        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}"
+        position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}" + entrance_tag(style_options)
         events.append(f"Dialogue: 0,{start_time},{end_time},Default,,0,0,0,,{position_tag}{{\\c{word_color}}}{dialogue_text}")
     logger.info(f"Handled {len(events)} dialogues in karaoke style.")
     return "\n".join(events)
@@ -615,7 +649,7 @@ def handle_word_by_word(transcription_result, style_options, replace_dict, video
                     continue
                 start_time = format_ass_time(w_info['start'])
                 end_time = format_ass_time(w_info['end'])
-                position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}"
+                position_tag = f"{{\\an{an_code}\\pos({final_x},{final_y})}}" + entrance_tag(style_options)
                 events.append(f"Dialogue: 0,{start_time},{end_time},Default,,0,0,0,,{position_tag}{{\\c{word_color}}}{w}")
     logger.info(f"Handled {len(events)} dialogues in word-by-word style.")
     return "\n".join(events)
@@ -657,6 +691,7 @@ def srt_to_ass(transcription_result, style_type, settings, replace_dict, video_r
 
     if style_options['font_size'] is None:
         style_options['font_size'] = int(video_resolution[1] * 0.05)
+    style_options = apply_box(style_options)
 
     ass_header = generate_ass_header(style_options, video_resolution)
     if isinstance(ass_header, dict) and 'error' in ass_header:

@@ -75,6 +75,18 @@ DOODLES = {
 
 LOOKS = ("bold", "clean", "editorial", "neon")
 
+# Designs a lower third, title or chapter can take; the first of each is the one used when
+# the request names none. A design changes the layout only: colours, font and weight still
+# come from the request's style (accent, text, font, look).
+DESIGNS = {
+    "lower_third": ("bar", "box", "line", "pill", "news"),
+    "title": ("stack", "box", "outline", "underline", "frame"),
+    "chapter": ("band", "corner", "line"),
+    "follow": ("card", "dark", "pill", "full"),
+    "quote": ("card", "big", "accent", "line"),
+    "logo": ("corner", "sting", "center"),
+}
+
 # Font used when the request names none.
 LOOK_FONTS = {"bold": "Roboto", "clean": "Roboto", "editorial": "Libre Baskerville", "neon": "Roboto"}
 
@@ -126,7 +138,8 @@ def piece_html(index, piece, t0):
     # HyperFrames plays a clip's CSS animations from the clip's own start, so delays count
     # from the piece's start (--t0 stays 0); data-start places it on the sheet.
     style = f'style="--t0:0s;--d:{d:.3f}s"'
-    clip = f'class="clip p p-{kind}" data-start="{t0:.3f}" data-duration="{d:.3f}" data-track-index="{index + 1}" {style}'
+    design = f" d-{piece['design']}" if piece.get("design") in DESIGNS.get(kind, ()) else ""
+    clip = f'class="clip p p-{kind}{design}" data-start="{t0:.3f}" data-duration="{d:.3f}" data-track-index="{index + 1}" {style}'
 
     if kind == "lower_third":
         inner = f'<div class="lt"><div class="lt-name a-up">{title}</div>'
@@ -546,4 +559,57 @@ html,body{overflow:hidden;background:transparent}
 /* logo */
 .lg{position:absolute;right:var(--side);top:5%;width:calc(var(--u)*14);height:calc(var(--u)*14);display:flex;align-items:center;justify-content:center;transform-origin:100% 0}
 .lg img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 calc(var(--u)*.3) calc(var(--u)*1.5) rgba(0,0,0,.4))}
+/* Designs of lower thirds, titles and chapters (DESIGNS). */
+.d-box .lt-name{background:var(--accent);color:var(--ink);padding:calc(var(--u)*1) calc(var(--u)*1.8);text-shadow:none}
+.d-box .lt-role{background:var(--ink);color:var(--text);font-style:normal;padding:calc(var(--u)*.6) calc(var(--u)*1.3)}
+.d-box .lt-bar,.d-line .lt-bar,.d-pill .lt-bar{display:none}
+.d-line .lt{border-left:calc(var(--u)*.9) solid var(--accent);padding-left:calc(var(--u)*2.2);gap:calc(var(--u)*.6)}
+.d-line .lt-role{background:none;color:var(--text);padding:0;text-shadow:0 calc(var(--u)*.2) calc(var(--u)*1.5) rgba(0,0,0,.55)}
+.d-pill .lt{background:rgba(18,19,22,.8);border-radius:calc(var(--u)*6);padding:calc(var(--u)*1.6) calc(var(--u)*3.2);gap:calc(var(--u)*.5)}
+.d-pill .lt-name{font-size:calc(var(--u)*4.6);text-shadow:none}
+.d-pill .lt-role{background:none;color:var(--accent);padding:0}
+.d-news .lt{left:0;right:0;background:rgba(18,19,22,.86);padding:calc(var(--u)*1.6) var(--side) calc(var(--u)*1.8);gap:calc(var(--u)*.6)}
+.d-news .lt-name{font-size:calc(var(--u)*4.8);text-shadow:none}
+.d-news .lt-role{order:-1}
+.d-news .lt-bar{position:absolute;left:0;right:0;top:0;height:calc(var(--u)*.7);border-radius:0;width:auto;min-width:0}
+.d-box .tc-head{background:var(--accent);color:var(--ink);padding:calc(var(--u)*1.2) calc(var(--u)*2.6);text-shadow:none}
+.d-box .tc-kick{background:var(--ink);color:var(--text)}
+.d-outline .tc-head{color:transparent;-webkit-text-stroke:calc(var(--u)*.35) var(--text);font-size:calc(var(--u)*10);text-shadow:none}
+.d-outline .tc-kick{background:none;color:var(--accent);padding:0}
+.d-underline .tc-head{border-bottom:calc(var(--u)*1.1) solid var(--accent);padding-bottom:calc(var(--u)*1.2)}
+.d-underline .tc-kick{background:none;color:var(--text);padding:0;text-shadow:0 calc(var(--u)*.2) calc(var(--u)*1.5) rgba(0,0,0,.55)}
+.d-frame .tc{border-top:calc(var(--u)*.5) solid var(--accent);border-bottom:calc(var(--u)*.5) solid var(--accent);padding:calc(var(--u)*3) 0}
+.d-frame .tc-kick{background:none;color:var(--accent);padding:0}
+.p-chapter.d-corner .ch{left:var(--side);right:auto;top:auto;bottom:var(--lt-bottom);height:auto;max-width:calc(100% - var(--side) * 2)}
+.p-chapter.d-corner .ch-text{position:relative;padding:calc(var(--u)*1.6) calc(var(--u)*2.6)}
+.p-chapter.d-corner .ch-title{font-size:calc(var(--u)*4.6)}
+.p-chapter.d-line .ch-wipe{top:auto;height:calc(var(--u)*.7)}
+.p-chapter.d-line .ch-text{color:var(--text);text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.6);justify-content:flex-end;padding-bottom:calc(var(--u)*2.4)}
+/* Designs of follow cards (end screens) and quotes. "card" is each one's own look. */
+.p-follow.d-dark .fo{background:rgba(18,19,22,.9);color:var(--text)}
+.p-follow.d-pill .fo{width:fit-content;max-width:calc(100% - var(--side) * 2);left:0;right:0;margin:0 auto;border-radius:calc(var(--u)*8);padding:calc(var(--u)*1.2) calc(var(--u)*1.2) calc(var(--u)*1.2) calc(var(--u)*1.4);gap:calc(var(--u)*1.6)}
+.p-follow.d-pill .fo-dot{width:calc(var(--u)*6);height:calc(var(--u)*6)}
+.p-follow.d-pill .fo-cta{display:none}
+.p-follow.d-full .fo{inset:0;margin:0;width:auto;border-radius:0;background:rgba(18,19,22,.88);color:var(--text);flex-direction:column;justify-content:center;gap:calc(var(--u)*3);box-shadow:none;padding:var(--side)}
+.p-follow.d-full .fo>div:nth-child(2){flex:none;text-align:center;max-width:100%}
+.p-follow.d-full .fo-dot{width:calc(var(--u)*18);height:calc(var(--u)*18)}
+.p-follow.d-full .fo-handle{font-size:calc(var(--u)*6);white-space:normal}
+.p-follow.d-full .fo-cta{font-size:calc(var(--u)*3.2);opacity:.85;margin-top:calc(var(--u)*1)}
+.p-follow.d-full .fo-btn{font-size:calc(var(--u)*3.4);padding:calc(var(--u)*1.6) calc(var(--u)*4.4)}
+.p-quote.d-big .qt{background:none;padding:0;top:18%}
+.p-quote.d-big .qt-mark{font-size:calc(var(--u)*22);height:calc(var(--u)*9)}
+.p-quote.d-big .qt-text{font-family:"Libre Baskerville",serif;font-size:calc(var(--u)*5.6);font-weight:700;text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.65)}
+.p-quote.d-big .qt-who{text-shadow:0 calc(var(--u)*.2) calc(var(--u)*1.5) rgba(0,0,0,.6)}
+.p-quote.d-accent .qt{background:var(--accent);color:var(--ink)}
+.p-quote.d-accent .qt-mark,.p-quote.d-accent .qt-who{color:var(--ink)}
+.p-quote.d-line .qt{background:none;border-radius:0;border-left:calc(var(--u)*1) solid var(--accent);padding:calc(var(--u)*.6) 0 calc(var(--u)*.6) calc(var(--u)*3)}
+.p-quote.d-line .qt-mark{display:none}
+.p-quote.d-line .qt-text{text-shadow:0 calc(var(--u)*.3) calc(var(--u)*2.5) rgba(0,0,0,.65)}
+/* Designs of the logo. "corner" is its own; "sting" opens a video on the logo alone, over
+   the whole frame; "center" shows it big in the middle over the video. */
+.p-logo.d-sting{background:var(--ink);animation:fade .35s ease-in calc(var(--t0) + var(--d) - .35s) forwards}
+.p-logo.d-sting .lg,.p-logo.d-center .lg{left:50%;top:50%;right:auto;width:calc(var(--u)*36);height:calc(var(--u)*36);margin:calc(var(--u)*-18) 0 0 calc(var(--u)*-18);transform-origin:50% 50%}
+.p-logo.d-sting .lg{animation:sting .9s cubic-bezier(.2,1.2,.3,1) calc(var(--t0) + .1s) both}
+.p-logo.d-sting::after{content:"";position:absolute;left:50%;top:calc(50% + var(--u)*22);width:calc(var(--u)*24);height:calc(var(--u)*.8);margin-left:calc(var(--u)*-12);background:var(--accent);border-radius:calc(var(--u)*1);transform-origin:50% 50%;animation:grow .6s cubic-bezier(.2,.8,.2,1) calc(var(--t0) + .5s) both}
+@keyframes sting{from{transform:scale(.6);opacity:0;filter:blur(calc(var(--u)*1.2))}to{transform:none;opacity:1;filter:none}}
 """

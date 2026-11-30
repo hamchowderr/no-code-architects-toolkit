@@ -28,7 +28,7 @@ from services.file_management import download_file
 from services.v1.video import cutout
 from services.v1.video import motion as service
 from services.v1.video.motion import speaker_fx
-from services.v1.video.motion.pieces import DOODLES, LOOKS, PIECES
+from services.v1.video.motion.pieces import DESIGNS, DOODLES, LOOKS, PIECES
 
 v1_video_motion_bp = Blueprint("v1_video_motion", __name__)
 logger = logging.getLogger(__name__)
@@ -57,10 +57,12 @@ SCHEMA = {
                     "image": {"type": "string", "format": "uri"},
                     "images": {"type": "array", "minItems": 1, "maxItems": 9, "items": {"type": "string", "format": "uri"}},
                     "sound": {"type": ["string", "null"], "enum": [*service.SOUNDS, None]},
+                    "sound_url": {"type": "string", "format": "uri"},
                     "layer": {"type": "string", "enum": ["front", "behind"]},
                     "items": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 60}},
                     "shape": {"type": "string", "enum": list(DOODLES)},
                     "look": {"type": "string", "enum": ["masthead", "glass"]},
+                    "design": {"type": "string", "enum": sorted({d for names in DESIGNS.values() for d in names})},
                     "x": {"type": "number", "minimum": 0, "maximum": 100},
                     "y": {"type": "number", "minimum": 0, "maximum": 100},
                 },
@@ -75,10 +77,13 @@ SCHEMA = {
                 "type": "object",
                 "properties": {
                     "sound": {"type": "string", "enum": list(service.SOUNDS)},
+                    "sound_url": {"type": "string", "format": "uri"},
                     "at": {"type": "number", "minimum": 0},
                     "volume": {"type": "number", "minimum": 0, "maximum": 2},
+                    "duration": {"type": "number", "minimum": 0.1, "maximum": 600},
                 },
-                "required": ["sound", "at"],
+                "required": ["at"],
+                "oneOf": [{"required": ["sound"]}, {"required": ["sound_url"]}],
                 "additionalProperties": False,
             },
         },
@@ -204,6 +209,8 @@ def catalog():
         "looks": list(LOOKS),
         "layers": ["front", "behind"],
         "doodles": list(DOODLES),
+        "designs": {kind: list(names) for kind, names in DESIGNS.items()},
         "speaker": {name: {"duration": speaker_fx.DEFAULT_SECONDS[name]} for name in speaker_fx.STYLES},
         "sounds": list(service.SOUNDS),
+        "sync": service.SYNC,
     }, 200

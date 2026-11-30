@@ -12,6 +12,35 @@ Everything runs on the toolkit itself. The pieces are drawn by [HyperFrames](htt
 
 A request with only sounds keeps the picture as it is (no re-encode).
 
+### Your own sounds
+
+A brand's own whoosh or sound logo goes in as `sound_url`, on a sound effect or on a piece. For example, a sound logo over the first two seconds with the logo piece:
+
+```json
+{
+  "video_url": "https://example.com/talk.mp4",
+  "pieces": [{"type": "logo", "start": 0, "image": "https://example.com/logo.png", "sound": null}],
+  "sounds": [{"sound_url": "https://example.com/sound-logo.wav", "at": 0, "duration": 2}]
+}
+```
+
+The file can be any sound or video file FFmpeg reads. A file with no sound in it is refused.
+
+### Designs of lower thirds, titles, chapters, follow cards, quotes and the logo
+
+`design` changes how a lower third, title, chapter, follow card, quote or logo is laid out. The colours, font and weight still come from `style`. Leave it out for the first design in each list.
+
+| `type` | `design` |
+|---|---|
+| `lower_third` | `bar` (name over a line in the accent colour), `box` (name on an accent box, role on a dark one), `line` (an accent line down the left), `pill` (name and role on a dark rounded pill), `news` (a dark strip across the frame) |
+| `title` | `stack` (small line on an accent tag over a big title), `box` (title on an accent box), `outline` (hollow letters), `underline` (a thick accent line under the title), `frame` (accent lines above and below) |
+| `chapter` | `band` (a band of the accent colour across the frame), `corner` (a small accent card low on the left), `line` (a thin accent line under the words) |
+| `follow` | `card` (a white card with an accent button), `dark` (a dark card), `pill` (a small rounded pill with the handle and button), `full` (an end screen: the whole frame dark, the handle, line and button big in the middle) |
+| `quote` | `card` (a dark box), `big` (large serif words with no box), `accent` (a box in the accent colour), `line` (an accent line down the left, no box) |
+| `logo` | `corner` (small, top right), `sting` (an opening: the logo alone over the whole frame, with a line in the accent colour under it), `center` (big in the middle over the video) |
+
+A design a type does not have is refused.
+
 ### Behind the speaker
 
 A piece with `"layer": "behind"` is drawn between the background and the person, so big words, a rising graph or a doodle sit behind their head. This needs the speaker's mask from [`/v1/video/cutout`](cutout.md): pass it as `mask_url`. Without one, the toolkit cuts the speaker out first and sends the mask back as `mask_url`, so keep it with the video for the next request.
@@ -38,7 +67,7 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 |---|---|---|---|
 | `video_url` | string (required) | | The video |
 | `pieces` | array, up to 120 | `[]` | Motion pieces, see below |
-| `sounds` | array, up to 400 | `[]` | Sound effects on their own: `{sound, at, volume?}` (`volume` 0 to 2) |
+| `sounds` | array, up to 400 | `[]` | Sound effects on their own: `{sound or sound_url, at, volume?, duration?}`. `sound` is a built-in sound's name; `sound_url` is a link to your own sound file instead (up to 20 different files per video). `volume` is 0 to 2. `duration` cuts the sound short after that many seconds, with a quick fade |
 | `style.look` | `"bold"`, `"clean"`, `"editorial"`, `"neon"` | `"bold"` | How the pieces look |
 | `style.accent` | `#rrggbb` | `#46e5b7` | Accent colour (use the brand colour) |
 | `style.text` | `#rrggbb` | `#ffffff` | Text colour |
@@ -54,7 +83,7 @@ The same mask draws outlines around the person (`outlines`): a thin hand-drawn l
 
 ### Pieces
 
-Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none.
+Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, items?, shape?, design?, x?, y?, layer?, sound?}`. `start` is seconds into the video. `layer` is `"front"` (default) or `"behind"`. `duration` is kept between the type's shortest and longest and inside the video. `sound` picks another sound, or `null` for none. `sound_url` plays your own sound file instead, even when `piece_sounds` is off.
 
 | `type` | `title` | `subtitle` | Length (default, shortest to longest) | Sound |
 |---|---|---|---|---|
@@ -79,6 +108,10 @@ Each piece is `{type, start, duration?, title?, subtitle?, image?, images?, item
 | `waveform` | | | 3 s (1 to 10). A sound wave in the accent colour across the frame | none |
 
 Sounds: `click`, `ding`, `impact`, `pop`, `riser`, `slide`, `thud`, `tick`, `whoosh`.
+
+More sounds, from SoundKit (CC0), for sound kits that swap the set above for another: `accelerating-cinematic-riser`, `aggressive-braam`, `airy-shimmer-riser`, `bamboo-swoosh-3`, `bright-notification-chime`, `bubble-pop-ui-tap`, `camera-shutter-snap`, `cinematic-braam`, `cinematic-tension-riser`, `clean-mouth-pop`, `cute-ui-confirm`, `deep-bass-thump`, `digital-click`, `digital-glitch-hit`, `drop-1`, `fast-ascend-riser`, `fast-cloth-swish`, `fast-cloth-whoosh`, `filtered-sci-fi-riser`, `glass-ding`, `glitchy-digital-hit`, `glitchy-robotic-whoosh`, `hit-4`, `light-rope-whoosh`, `low-bubble-pop`, `mouse-click-crisp`, `muffled-sub-drop`, `party-popper-pop-with-air-rush`, `plastic-swipe-whoosh`, `punch-swish`, `sci-fi-glitch-blip`, `sci-fi-success-chime`, `select-1`, `short-pop`, `sliding-trailer-whoosh`, `soft-ui-button-click`, `soft-ui-tap`, `space-swoosh`, `swipe-ui-transition`, `tick-1`, `toggle-1`, `ui-click`, `warm-piano-bell`.
+
+Some sounds hit a little after they start (a whoosh peaks, a riser builds). For those the toolkit starts the file early, so the hit lands on the time asked for; `GET /v1/video/motion/catalog` lists each one's hit point in seconds under `sync`.
 
 `GET /v1/video/motion/catalog` lists the piece types, looks and sounds this toolkit has.
 

@@ -20,10 +20,22 @@ from flask import Blueprint
 from app_utils import *
 import logging
 from services.v1.video.concatenate import process_video_concatenate
+from services.v1.video.transitions import TRANSITIONS, TransitionError, MIN_SECONDS, MAX_SECONDS
 from services.authentication import authenticate
 from services.cloud_storage import upload_file
 
 v1_video_concatenate_bp = Blueprint('v1_video_concatenate', __name__)
+
+TRANSITION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "enum": TRANSITIONS},
+        "duration": {"type": "number", "minimum": MIN_SECONDS, "maximum": MAX_SECONDS},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+    },
+    "required": ["type"],
+    "additionalProperties": False,
+}
 logger = logging.getLogger(__name__)
 
 @v1_video_concatenate_bp.route('/v1/video/concatenate', methods=['POST'])
@@ -36,12 +48,14 @@ logger = logging.getLogger(__name__)
             "items": {
                 "type": "object",
                 "properties": {
-                    "video_url": {"type": "string", "format": "uri"}
+                    "video_url": {"type": "string", "format": "uri"},
+                    "transition": TRANSITION_SCHEMA
                 },
                 "required": ["video_url"]
             },
             "minItems": 1
         },
+        "transition": TRANSITION_SCHEMA,
         "webhook_url": {"type": "string", "format": "uri"},
         "id": {"type": "string"}
     },
@@ -57,7 +71,10 @@ def combine_videos(job_id, data):
     logger.info(f"Job {job_id}: Received combine-videos request for {len(media_urls)} videos")
 
     try:
-        output_file = process_video_concatenate(media_urls, job_id)
+        try:
+            output_file = process_video_concatenate(media_urls, job_id, transition=data.get('transition'))
+        except TransitionError as e:
+            return str(e), "/v1/video/concatenate", 400
         logger.info(f"Job {job_id}: Video combination process completed successfully")
 
         cloud_url = upload_file(output_file)

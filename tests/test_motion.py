@@ -20,7 +20,7 @@ import pytest
 
 from services.v1.video import cutout
 from services.v1.video import motion as mo
-from services.v1.video.motion.pieces import DOODLES, PIECES, sheet_html
+from services.v1.video.motion.pieces import DESIGNS, DOODLES, PIECES, sheet_html
 
 from conftest import API_KEY, ROOT
 
@@ -56,6 +56,58 @@ def test_a_piece_gets_its_default_length_and_sound():
     pieces, cues = mo.plan([{"type": "lower_third", "start": 2, "title": "Ana"}], [], 30)
     assert pieces[0]["duration"] == PIECES["lower_third"][0]
     assert cues == [{"sound": "slide", "at": 2.0, "volume": 1.0}]
+
+
+def test_a_lower_third_title_or_chapter_takes_one_of_its_designs():
+    pieces, _ = mo.plan(
+        [
+            {"type": "lower_third", "start": 1, "title": "Ana", "design": "news"},
+            {"type": "title", "start": 6, "title": "Hi", "design": "outline"},
+            {"type": "chapter", "start": 12, "title": "Part two", "design": "corner"},
+        ],
+        [], 30,
+    )
+    assert [p["design"] for p in pieces] == ["news", "outline", "corner"]
+    html = sheet_html(pieces, 1080, 1920, {}, 30)
+    for kind, design in [("lower_third", "news"), ("title", "outline"), ("chapter", "corner")]:
+        assert f"p-{kind} d-{design}" in html
+        assert f".d-{design} " in html or f".p-{kind}.d-{design} " in html
+    # Left out, a piece is drawn the way it always was.
+    plain = sheet_html(mo.plan([{"type": "title", "start": 1, "title": "Hi"}], [], 10)[0], 1080, 1920, {}, 10)
+    assert 'class="clip p p-title"' in plain
+
+
+def test_follow_cards_and_quotes_take_their_designs_too():
+    pieces, _ = mo.plan(
+        [
+            {"type": "follow", "start": 1, "title": "@ana", "subtitle": "New videos every week", "design": "full"},
+            {"type": "quote", "start": 6, "title": "Ship it", "design": "line"},
+        ],
+        [], 30,
+    )
+    html = sheet_html(pieces, 1080, 1920, {}, 30)
+    assert "p-follow d-full" in html and ".p-follow.d-full .fo{" in html
+    assert "p-quote d-line" in html and ".p-quote.d-line .qt{" in html
+    for kind in ("follow", "quote"):
+        assert DESIGNS[kind][0] == "card"
+    with pytest.raises(mo.MotionError, match="design is one of: card, big, accent, line"):
+        mo.plan([{"type": "quote", "start": 1, "title": "x", "design": "full"}], [], 10)
+
+
+def test_a_logo_can_open_the_video_as_a_sting():
+    pieces, _ = mo.plan([{"type": "logo", "start": 0, "duration": 2.5, "image": "https://x.example/l.png", "design": "sting"}], [], 30)
+    html = sheet_html(pieces, 1080, 1920, {}, 30)
+    assert "p-logo d-sting" in html and ".p-logo.d-sting{" in html and "@keyframes sting" in html
+
+
+def test_a_design_a_piece_does_not_have_is_refused():
+    for raw in (
+        {"type": "title", "start": 1, "title": "Hi", "design": "news"},
+        {"type": "keyword", "start": 1, "title": "Big", "design": "box"},
+    ):
+        with pytest.raises(mo.MotionError, match="design is one of"):
+            mo.plan([raw], [], 10)
+    assert set(DESIGNS) == {"lower_third", "title", "chapter", "follow", "quote", "logo"}
 
 
 def test_lengths_are_kept_between_shortest_and_longest_and_inside_the_video():
@@ -114,6 +166,26 @@ def test_every_listed_sound_is_a_file_with_a_licence_note():
         note = f.read()
     for name in mo.SOUNDS:
         assert name in note
+
+
+def test_a_sound_with_a_hit_point_starts_early_so_the_hit_lands_on_time():
+    assert mo.SYNC["sliding-trailer-whoosh"] == 0.406
+    _, cues = mo.plan(
+        [{"type": "title", "start": 2, "title": "A", "sound": "cinematic-braam"}],
+        [{"sound": "sliding-trailer-whoosh", "at": 5}, {"sound": "filtered-sci-fi-riser", "at": 0.5}, {"sound": "pop", "at": 3}],
+        30,
+    )
+    assert [(c["sound"], c["at"]) for c in cues] == [
+        ("filtered-sci-fi-riser", 0.0), ("cinematic-braam", 1.76), ("pop", 3.0), ("sliding-trailer-whoosh", 4.594),
+    ]
+
+
+def test_every_hit_point_is_a_sound_and_inside_its_file():
+    with open(os.path.join(mo.SOUND_DIR, "sync.json")) as f:
+        listed = json.load(f)
+    assert set(listed) == set(mo.SYNC) and len(mo.SYNC) >= 10
+    for name, at in mo.SYNC.items():
+        assert 0 < at < 1.5, name  # a sound that only hits seconds in would start far too early
 
 
 def test_every_piece_default_sound_exists():
@@ -340,6 +412,46 @@ def test_pieces_are_drawn_over_the_video_only_while_they_show(tmp_path):
 
 
 @pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
+def test_a_boxed_lower_third_and_a_news_strip_are_drawn_in_their_designs(tmp_path):
+    out = str(tmp_path / "out.mp4")
+    request = {
+        "style": {"accent": "#ff2a6d", "look": "bold"},
+        "pieces": [
+            {"type": "lower_third", "start": 0.5, "duration": 2.5, "title": "Ana Ruiz", "subtitle": "Founder", "design": "box"},
+            {"type": "lower_third", "start": 4.0, "duration": 2.5, "title": "Ana Ruiz", "subtitle": "Founder", "design": "news"},
+        ],
+    }
+    mo.render_motion(CLIP, out, str(tmp_path), request)
+    pink = lambda img: (img[..., 0] > 180) & (img[..., 1] < 120) & (img[..., 2] > 60)
+    boxed = frame(out, 2.0)
+    # Frames are read at 64x36: the accent box behind the name is about 20 of those pixels.
+    assert pink(boxed).sum() > pink(frame(CLIP, 2.0)).sum() + 10  # the name sits on an accent box
+    # The news strip runs the whole width of the frame, dark, low down.
+    strip = frame(out, 5.5)
+    dark = strip.mean(axis=2) < 50
+    rows = dark.mean(axis=1)
+    assert rows[len(rows) // 2:].max() > 0.9
+
+
+@pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
+def test_a_full_end_screen_darkens_the_whole_frame_and_an_accent_quote_sits_on_the_accent(tmp_path):
+    out = str(tmp_path / "out.mp4")
+    request = {
+        "style": {"accent": "#ff2a6d", "look": "bold"},
+        "pieces": [
+            {"type": "quote", "start": 0.5, "duration": 3.0, "title": "Make it once, use it everywhere", "design": "accent"},
+            {"type": "follow", "start": 4.5, "duration": 3.0, "title": "@ana", "subtitle": "New videos every week", "design": "full"},
+        ],
+    }
+    mo.render_motion(CLIP, out, str(tmp_path), request)
+    pink = lambda img: (img[..., 0] > 180) & (img[..., 1] < 120) & (img[..., 2] > 60)
+    # Frames are read at 64x36 (2,304 pixels): the quote's accent box covers about 300 of them.
+    assert pink(frame(out, 2.5)).sum() > pink(frame(CLIP, 2.5)).sum() + 200  # the quote's box
+    end = frame(out, 6.5)
+    assert end.mean() < frame(CLIP, 6.5).mean() * 0.6  # the end screen covers the video
+
+
+@pytest.mark.skipif(not HAS_HYPERFRAMES and not os.environ.get("REQUIRE_HYPERFRAMES"), reason="HyperFrames is not installed")
 def test_big_words_behind_the_speaker_are_hidden_where_the_person_is(tmp_path, mask):
     out = str(tmp_path / "out.mp4")
     request = {
@@ -415,6 +527,7 @@ def test_request_checks_its_fields(client):
         {"video_url": "https://x.example/a.mp4", "sounds": [{"sound": "airhorn", "at": 1}]},
         {"video_url": "https://x.example/a.mp4", "style": {"accent": "red"}},
         {"video_url": "https://x.example/a.mp4", "pieces": [{"type": "title", "start": 1, "title": "x" * 201}]},
+        {"video_url": "https://x.example/a.mp4", "pieces": [{"type": "title", "start": 1, "title": "x", "design": "fancy"}]},
     ]
     for payload in bad:
         assert client.post("/v1/video/motion", json=payload, headers=headers).status_code == 400, payload

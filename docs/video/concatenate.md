@@ -19,7 +19,11 @@ The `/v1/video/concatenate` endpoint is a part of the Video API and is responsib
 
 The request body must be a JSON object with the following properties:
 
-- `video_urls` (required, array of objects): An array of video URLs to be concatenated. Each object in the array must have a `video_url` property (string, URI format) containing the URL of the video file.
+- `video_urls` (required, array of objects): An array of video URLs to be concatenated. Each object in the array must have a `video_url` property (string, URI format) containing the URL of the video file. An object can also have a `transition` (see below), used for the join after that video.
+- `transition` (optional, object): The transition used between videos, unless a video sets its own. Without one, the videos are joined as they are with no re-encode.
+  - `type` (required): `cut` (no transition), `crossfade`, `dissolve`, `dip` (fade out to a colour and back in), `slide_left`, `slide_right`, `slide_up`, `slide_down`, `push_left`, `push_up`, `reveal_left`, `wipe_left`, `wipe_right`, `smooth_left`, `smooth_up`, `whip`, `zoom_through`, `circle_open`, `circle_close`, `radial`, `pixelate`, `squeeze`, `wind`, `slice` or `fade_grey`.
+  - `duration` (optional, number, 0.1 to 2.0, default 0.5): Seconds. A transition is never longer than half of either video next to it.
+  - `color` (optional, hex such as `#1F3A2E`, default `#000000`): The colour a `dip` fades through.
 - `webhook_url` (optional, string, URI format): The URL to which the response should be sent as a webhook.
 - `id` (optional, string): An identifier for the request.
 
@@ -34,12 +38,14 @@ The `validate_payload` decorator in the routes file enforces the following JSON 
             "items": {
                 "type": "object",
                 "properties": {
-                    "video_url": {"type": "string", "format": "uri"}
+                    "video_url": {"type": "string", "format": "uri"},
+                    "transition": TRANSITION_SCHEMA
                 },
                 "required": ["video_url"]
             },
             "minItems": 1
         },
+        "transition": TRANSITION_SCHEMA,
         "webhook_url": {"type": "string", "format": "uri"},
         "id": {"type": "string"}
     },
@@ -47,6 +53,8 @@ The `validate_payload` decorator in the routes file enforces the following JSON 
     "additionalProperties": False
 }
 ```
+
+`TRANSITION_SCHEMA` is `{"type": "object", "properties": {"type": {"enum": [...]}, "duration": {"type": "number", "minimum": 0.1, "maximum": 2.0}, "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}}, "required": ["type"], "additionalProperties": false}`.
 
 ### Example Request
 
@@ -77,6 +85,23 @@ curl -X POST \
      }' \
      https://your-api-endpoint.com/v1/video/concatenate
 ```
+
+### Example Request With Transitions
+
+A half-second crossfade between every video, except a dip through dark green after the second one:
+
+```json
+{
+    "video_urls": [
+        {"video_url": "https://example.com/video1.mp4"},
+        {"video_url": "https://example.com/video2.mp4", "transition": {"type": "dip", "duration": 0.8, "color": "#1F3A2E"}},
+        {"video_url": "https://example.com/video3.mp4"}
+    ],
+    "transition": {"type": "crossfade", "duration": 0.5}
+}
+```
+
+With a transition, every video is brought to the first one's size and frame rate (fitted inside it and padded) and the result is encoded again as H.264 with AAC sound. Overlapping transitions make the joined video shorter by the length of each overlap; a `dip` does not.
 
 ## 4. Response
 
