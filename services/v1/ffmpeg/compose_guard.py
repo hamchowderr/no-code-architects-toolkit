@@ -21,15 +21,15 @@ this machine (drawtext's textfile, movie, a filter setting read from a file), wr
 wherever a bare word names one, and load plugins. Anyone holding an API key could then
 print this server's own keys into a video (textfile=/proc/1/environ) or overwrite the
 app. Files only ever come in as links (they are downloaded first), so nothing a real edit
-needs is refused. Fonts are the one exception: fontfile and fontsdir may point at the
-fonts this image ships.
+needs is refused; a lut3d colour table comes in as a link too. Fonts are the one
+exception: fontfile and fontsdir may point at the fonts this image ships.
 """
 
 import re
 
 BLOCKED_FILTERS = {
     "movie", "amovie", "sendcmd", "asendcmd", "zmq", "azmq", "frei0r", "frei0r_src",
-    "ladspa", "lv2", "lut3d", "lut1d", "lut", "dnn_processing", "dnn_classify",
+    "ladspa", "lv2", "lut1d", "lut", "dnn_processing", "dnn_classify",
     "dnn_detect", "sr", "derain", "vidstabdetect", "vidstabtransform", "ocr",
     "signature", "vmafmotion", "libvmaf", "psnr", "ssim", "qrencode", "qrencodesrc",
 }
@@ -41,8 +41,9 @@ FILE_OPTIONS = {"textfile", "fontfile", "filename", "file", "stats_file", "log_p
 FONT_OPTIONS = {"fontfile", "fontsdir"}
 FONT_DIRS = ("/usr/share/fonts/", "/usr/local/share/fonts/")
 
-# Filters that may name a file, as long as it is a link (downloaded first).
-LINK_FILTERS = {"subtitles", "ass"}
+# Filters that may name a file, as long as it is a link (downloaded first). A lut3d link
+# must be a .cube colour table: it is checked once downloaded (services/v1/ffmpeg/lut.py).
+LINK_FILTERS = {"subtitles", "ass", "lut3d"}
 
 BLOCKED_OPTIONS = {
     "-i", "-filter_script", "-filter_complex_script", "-attach", "-dump_attachment",

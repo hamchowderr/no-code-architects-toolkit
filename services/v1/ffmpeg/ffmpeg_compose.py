@@ -19,6 +19,7 @@
 import os
 import subprocess
 from services.v1.ffmpeg.compose_guard import compose_problem
+from services.v1.ffmpeg.lut import keep_cube
 import json
 import re
 from services.file_management import download_file
@@ -161,6 +162,17 @@ def process_ffmpeg_compose(data, job_id):
             # Regex: (.*?)(subtitles|ass)=(['"])(https?://[^'\"]+)(['"])(.*)
             pattern = r"(.*?)(subtitles|ass)=([\'\"])(https?://[^'\"]+)([\'\"])(.*)"
             filter_str = re.sub(pattern, replace_url, filter_str)
+
+            # A colour table (LUT) for lut3d: downloaded, checked to be a .cube table, and
+            # kept with that ending, which is how FFmpeg tells what kind of table it is.
+            def replace_lut(match):
+                local_path = keep_cube(download_file(match.group(3), LOCAL_STORAGE_PATH))
+                subtitles_paths.append(local_path)
+                fixed_path = local_path.replace('\\', '/')
+                return f"{match.group(1)}{match.group(2)}{fixed_path}{match.group(2)}"
+            filter_str = re.sub(
+                r"(lut3d=(?:file=)?)(['\"])(https?://[^'\"]+)\2", replace_lut, filter_str
+            )
             new_filters.append(filter_str)
         filter_complex = ";".join(new_filters)
         command.extend(["-filter_complex", filter_complex])

@@ -20,6 +20,7 @@ import os
 import logging
 from flask import Blueprint, request, jsonify
 from app_utils import *
+from services.v1.ffmpeg.lut import LutError
 from services.v1.ffmpeg.ffmpeg_compose import process_ffmpeg_compose
 from services.v1.ffmpeg.compose_guard import compose_problem
 from functools import wraps
@@ -159,6 +160,9 @@ def ffmpeg_api(job_id, data):
 
         return output_urls, "/v1/ffmpeg/compose", 200
         
+    except LutError as e:
+        # A colour table that is not a .cube LUT: the caller's file, said plainly.
+        return str(e), "/v1/ffmpeg/compose", 400
     except Exception as e:
         logger.error(f"Job {job_id}: Error processing FFmpeg request - {str(e)}")
         return str(e), "/v1/ffmpeg/compose", 500

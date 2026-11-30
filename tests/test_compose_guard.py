@@ -34,6 +34,9 @@ REFUSED_FILTERS = [
     "sendcmd=f=/tmp/cmds,drawtext=text=x",
     "ladspa=file=/tmp/evil.so",
     "lut3d=file=/etc/passwd",
+    "lut3d=/etc/passwd",
+    "lut3d='/tmp/x.cube'",
+    "lut1d=file=/etc/passwd",
     "subtitles=/etc/passwd",
     "subtitles=filename=/etc/passwd",
     "drawtext=fontfile=file\\:/x:text=a",
@@ -58,6 +61,8 @@ def test_filters_that_read_files_are_refused(graph):
         "highpass=f=80,afftdn=nf=-25",
         "drawtext=fontfile=/usr/share/fonts/custom/Inter.ttf:text=hi",
         "subtitles='https://files.example.com/c.ass':fontsdir=/usr/share/fonts/truetype/noto",
+        "[0:v]lut3d='https://files.example.com/film.cube',setsar=1[v]",
+        "lut3d=file='https://files.example.com/api/storage/abc'",
     ],
 )
 def test_ordinary_filters_are_allowed(graph):
