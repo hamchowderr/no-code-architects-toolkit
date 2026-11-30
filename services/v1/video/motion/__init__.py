@@ -45,7 +45,7 @@ import time
 
 from ..cutout import CutoutError, head_top
 from ..cutout import probe as probe_video
-from . import sketch, speaker_fx
+from . import blocks, sketch, speaker_fx
 from .pieces import DESIGNS, IMAGE_PIECES, NEEDS_TITLE, PIECES, big_text_size, sheet_html
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,7 @@ with open(os.path.join(SOUND_DIR, "sync.json")) as _f:
 HYPERFRAMES = os.environ.get("HYPERFRAMES_BIN", "hyperframes")
 RENDER_TIMEOUT = int(os.environ.get("MOTION_RENDER_TIMEOUT", "1800"))
 MAX_PIECES = 120
+BLOCK_SECONDS, BLOCK_SHORTEST, BLOCK_LONGEST = 3.0, 0.3, 600.0  # a block's default, shortest, longest length
 MAX_SOUNDS = 400
 MAX_OWN_SOUNDS = 20  # different sound files of your own (sound_url) on one video
 SOUND_FADE = 0.08  # seconds a sound cut short by its `duration` takes to fade out
@@ -117,7 +118,18 @@ def plan(pieces, sounds, duration, sound_volume=1.0, piece_sounds=True):
     cues = []
     for raw in pieces:
         kind = raw["type"]
-        default, default_sound, shortest, longest = PIECES[kind]
+        if kind == "block":
+            if not raw.get("block"):
+                raise MotionError("A block piece needs its block (its HTML and fields).")
+            try:
+                vals = blocks.values(raw["block"], raw.get("fields"), label=raw["block"].get("name") or "block")
+            except blocks.BlockError as e:
+                raise MotionError(str(e))
+            raw = dict(raw, _values=vals)
+            default = float(raw["block"].get("seconds") or BLOCK_SECONDS)
+            default_sound, shortest, longest = raw["block"].get("sound"), BLOCK_SHORTEST, BLOCK_LONGEST
+        else:
+            default, default_sound, shortest, longest = PIECES[kind]
         start = max(0.0, float(raw.get("start", 0)))
         if start >= duration:
             continue  # past the end of the video
@@ -683,6 +695,13 @@ def render_motion(src, out, work_dir, request, fetch_image=None, mask=None, fetc
     for i, piece in enumerate(pieces):
         if piece.get("images"):
             piece["images"] = [local_image(u, f"image_{i}_{k}") for k, u in enumerate(piece["images"])]
+        if piece["type"] == "block":
+            # A block's pictures are fetched like any other and handed to it as local files.
+            vals = dict(piece["_values"])
+            for name in blocks.pictures(piece["block"]):
+                if vals.get(name):
+                    vals[name] = local_image(vals[name], f"image_{i}_{name}")
+            piece["_values"] = vals
         if piece["type"] == "logo":
             if fetch_image is None:
                 raise MotionError("Logos cannot be fetched here.")
