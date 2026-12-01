@@ -27,3 +27,8 @@ docs/
 
 # Stack data from docker-compose.nextcloud.n8n.yml (default DATA_DIR)
 data/
+
+# Beads issue tracking and agent settings, not part of the image
+.beads/
+.claude/
+scripts/setup-beads.mjs
