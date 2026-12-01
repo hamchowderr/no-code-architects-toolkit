@@ -1,0 +1,5 @@
+sync:
+    remote: "https://doltremoteapi.dolthub.com/chowderr/no-code-architects-toolkit"
+issue-prefix: "toolkit"
+validation:
+    on-create: error

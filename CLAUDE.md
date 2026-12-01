@@ -255,6 +255,7 @@ See [docs/adding_routes.md](docs/adding_routes.md) for full guide.
 - This is Chowderr's fork (hamchowderr/no-code-architects-toolkit). PRs go to `main`. (The original, stephengpope/no-code-architects-toolkit, takes PRs on `build`.)
 - Every push to `main` publishes `ghcr.io/hamchowderr/no-code-architects-toolkit:sha-<commit>` and `:latest` (`.github/workflows/toolkit-image.yml`). Servers pull that image; never make a server build it (FFmpeg compiles from source for 20 to 40 minutes).
 - Tests: `python -m pytest tests` (`.github/workflows/tests.yml`). `tests/test_docs.py` fails when a setting the code reads is not documented, or a link in the docs is broken.
+- Issues are tracked in Beads on the DoltHub board `chowderr/no-code-architects-toolkit` (ids `toolkit-…`). A session pulls them at start (`scripts/setup-beads.mjs`). PR titles are `type(scope): a few words (toolkit-id)`, and the PR standards check enforces that. This repo is public: PRs never name the private app it serves, its issue ids or its servers.
 - Use auto-versioning: builds auto-increment via GitHub Actions
 - Update README.md when adding new endpoints
 - Follow GPL-2.0 license (see [LICENSE](LICENSE))
