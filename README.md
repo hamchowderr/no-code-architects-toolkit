@@ -211,7 +211,7 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **Requirement**: Mandatory if using S3-compatible storage, "None" is acceptible for some s3 providers.
 
 #### `S3_PUBLIC_URL`
-- **Purpose**: Public prefix used in returned file links instead of `S3_ENDPOINT_URL/S3_BUCKET_NAME`, for example a Cloudflare R2 custom domain.
+- **Purpose**: Public prefix used in returned file links instead of `S3_ENDPOINT_URL/S3_BUCKET_NAME`, for example a Cloudflare R2 custom domain. It must be an address that opens without a signature; a private bucket's own address (such as `https://<account>.r2.cloudflarestorage.com/<bucket>`) is not. The toolkit reads links into its own bucket with its own keys, so a private bucket still works as input to later steps.
 - **Requirement**: Optional.
 
 #### `S3_LINK_ENDPOINT_URL`
