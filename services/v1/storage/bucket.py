@@ -25,6 +25,7 @@ Signed links go straight to the bucket, so file bytes never pass through the too
 
 import os
 from datetime import timezone
+from urllib.parse import unquote, urlparse
 
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
@@ -113,6 +114,57 @@ def info():
         raise StorageError("The toolkit could not reach its bucket.", 502)
     return {'provider': 's3', 'bucket': conf['bucket'], 'endpoint': conf['endpoint'].rstrip('/'),
             'public_url': conf['public_url']}
+
+
+def own_key(url):
+    """
+    The key a plain link names when it points into this toolkit's own bucket, else None.
+
+    Results are handed out as plain links, which only open when the bucket is public. A
+    private bucket (R2 answers 400, S3 403) refuses them, so the toolkit reads its own
+    files with its own keys instead. Recognised: "<endpoint>/<bucket>/<key>" (also at
+    S3_LINK_ENDPOINT_URL), "<bucket>.<endpoint host>/<key>", and S3_PUBLIC_URL when it is
+    set to the bucket's own address, which is not a public one. A public address on
+    another host is left to an ordinary download, as are signed links.
+    """
+    try:
+        conf = settings()
+        link = urlparse(url)
+    except Exception:
+        return None
+    if link.scheme not in ('http', 'https') or link.query or link.fragment or not link.hostname:
+        return None
+    path = link.path
+
+    def under(base, rest_prefix=''):
+        base = urlparse(base)
+        if (base.hostname, base.port) != (link.hostname, link.port):
+            return None
+        prefix = base.path.rstrip('/') + rest_prefix
+        return path[len(prefix):] if path.startswith(prefix + '/') else None
+
+    rest = None
+    for endpoint in (conf['endpoint'], conf['link_endpoint']):
+        rest = under(endpoint, '/' + conf['bucket'])
+        if rest is None:
+            host = urlparse(endpoint)
+            virtual = host._replace(netloc=f"{conf['bucket']}.{host.netloc}").geturl()
+            rest = under(virtual)
+        if rest is None and conf['public_url']:
+            public = urlparse(conf['public_url'])
+            if (public.hostname, public.port) == (urlparse(endpoint).hostname, urlparse(endpoint).port):
+                rest = under(conf['public_url'])
+        if rest:
+            break
+    key = unquote(rest.lstrip('/')) if rest else ''
+    return key or None
+
+
+def download(key, path):
+    """Copies one file from the bucket to `path`."""
+    conf = settings()
+    with open(path, 'wb') as out:
+        _client(conf).download_fileobj(conf['bucket'], key, out)
 
 
 def sign(key, method='GET', expires_in=3600, download_name=None):

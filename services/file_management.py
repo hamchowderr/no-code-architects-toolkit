@@ -204,6 +204,19 @@ def download_file(url, storage_path="/tmp/"):
     extension = get_extension_from_url(url)
     local_filename = os.path.join(storage_path, f"{file_id}{extension}")
 
+    # A link into this toolkit's own bucket (a previous step's result) is read with the
+    # toolkit's keys: the plain address is refused when the bucket is private.
+    from services.v1.storage import bucket
+    own = bucket.own_key(url)
+    if own:
+        try:
+            bucket.download(own, local_filename)
+            return local_filename
+        except Exception:
+            if os.path.exists(local_filename):
+                os.remove(local_filename)
+            raise
+
     try:
         response = safe_get(url, stream=True, timeout=(10, 300))
         response.raise_for_status()
