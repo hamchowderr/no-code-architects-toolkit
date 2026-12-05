@@ -6,8 +6,8 @@ Everything runs on the toolkit's CPU. No GPU and no outside service.
 
 ## How it decides where to look
 
-1. Faces are found 25 times a second with OpenCV's YuNet and followed from frame to frame. Tracking restarts at camera cuts in the source, so edited footage works.
-2. For each face, a small speaker model (LR-ASD) checks whether the mouth matches the sound.
+1. Faces are looked for 5 times a second with OpenCV's YuNet and followed from one look to the next; their boxes are filled in on the frames between. Tracking restarts at camera cuts in the source, so edited footage works.
+2. For each face, a small speaker model (LR-ASD) checks, 25 frames a second in 2-second pieces, whether the mouth matches the sound. Only faces that share the screen with another face are checked.
 3. The camera switches to a new speaker once they have talked for `switch_after` seconds, never more often than every `min_hold` seconds. When nobody on screen is talking (an off-camera voice, music, silence) it stays where it is.
 4. FFmpeg crops along that path and scales to the output size.
 
@@ -58,6 +58,7 @@ With `follow: "largest_face"` the speaker model is skipped and the camera stays 
     "path": [{"time": 0.0, "x": 811}, {"time": 60.28, "x": 92}],
     "note": null,
     "analysis_seconds": 65.6,
+    "analysis_parts": {"audio": 0.4, "decode": 6.1, "cuts": 3.4, "faces": 8.2, "crops": 1.0, "speaker": 9.0},
     "render_seconds": 32.3
   }
 }
@@ -65,6 +66,7 @@ With `follow: "largest_face"` the speaker model is skipped and the camera stays 
 
 - `speakers`: who the camera was on and when. `face` numbers the faces in the order they first appeared (`-1` means no face yet).
 - `path`: the crop's left edge over time, only where it changes. Pass it back as `path` to render again without analysing.
+- `analysis_parts`: seconds spent on each part of the analysis: reading the sound, waiting for frames, finding camera cuts, looking for faces, cutting face crops, and the speaker model.
 - `note`: says when something simpler was done, such as no faces found (stays in the middle) or no sound (follows the largest face).
 
 A source that is already as tall as the requested shape is trimmed in the middle and not tracked.

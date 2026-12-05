@@ -19,7 +19,8 @@
 How it works:
 
 1. Decode the video at 25 frames a second and find faces with OpenCV's YuNet
-   detector (model: MIT). Faces are linked into tracks frame to frame.
+   detector (model: MIT) on every 5th frame. Faces are linked into tracks from
+   one look to the next, with boxes filled in on the frames between.
    Tracks are cut at camera cuts in the source.
 2. Score each track with LR-ASD (github.com/airmeet/LR-ASD, MIT), a small
    audio-and-video model that says whether that face is the one talking.
@@ -59,7 +60,8 @@ MIN_TRACK = FPS  # tracks shorter than a second are ignored
 SPEAKING = 0.0  # LR-ASD score (after 1 s smoothing) above which a face counts as talking; below 0 the model leans "silent", and a silent listener can drift to -1 while someone off camera talks
 CUT_THRESHOLD = 0.12  # histogram distance between frames that counts as a camera cut (normal motion is about 0.01)
 CUT_RATIO = 6  # ...and it must also be this many times the usual change over the last second
-SCORE_WINDOWS = (1, 2, 4)  # LR-ASD runs over chunks of these lengths (seconds), averaged
+SCORE_WINDOWS = (2,)  # LR-ASD runs over chunks of these lengths (seconds), averaged. 2 s alone picks the same speaker as 1+2+4 s on the test clips at a third of the cost
+DETECT_EVERY = 5  # faces are looked for on every 5th frame (5 a second) and boxes filled in between; at most TRACK_GAP // 2
 
 ASPECTS = {"9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5), "16:9": (16, 9)}
 
@@ -209,17 +211,32 @@ def _iou(a, b):
 
 
 def _face_crop(frame, box, cv2):
-    """The 112x112 grey mouth-and-face crop LR-ASD was trained on (same geometry as its demo)."""
+    """The 112x112 grey mouth-and-face crop LR-ASD was trained on (same geometry as its demo).
+
+    Parts of the crop outside the frame are grey (110), as if the frame had been padded."""
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
     bs = max(w, h) / 2
     cs = 0.40
     cx, cy = x0 + w / 2, y0 + h / 2
     pad = int(bs * 3) + 2
-    padded = cv2.copyMakeBorder(frame, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(110, 110, 110))
-    ya, yb = int(cy - bs) + pad, int(cy + bs * (1 + 2 * cs)) + pad
-    xa, xb = int(cx - bs * (1 + cs)) + pad, int(cx + bs * (1 + cs)) + pad
-    face = cv2.resize(padded[ya:yb, xa:xb], (224, 224))
+    # The same corners as cropping a frame padded by `pad` on every side, in frame pixels.
+    ya, yb = int(cy - bs), int(cy + bs * (1 + 2 * cs))
+    xa, xb = int(cx - bs * (1 + cs)), int(cx + bs * (1 + cs))
+    fh, fw = frame.shape[:2]
+    # Slicing a padded frame clamps at its edges, so a box running off the padding is cut short there too.
+    ya, xa = max(ya, -pad), max(xa, -pad)
+    yb, xb = min(yb, fh + pad), min(xb, fw + pad)
+    if yb <= ya or xb <= xa:
+        return np.full((112, 112), 110, dtype=np.uint8)
+    if ya >= 0 and xa >= 0 and yb <= fh and xb <= fw:
+        region = frame[ya:yb, xa:xb]
+    else:
+        region = np.full((yb - ya, xb - xa, 3), 110, dtype=np.uint8)
+        sy0, sy1, sx0, sx1 = max(ya, 0), min(yb, fh), max(xa, 0), min(xb, fw)
+        if sy1 > sy0 and sx1 > sx0:
+            region[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = frame[sy0:sy1, sx0:sx1]
+    face = cv2.resize(region, (224, 224))
     return cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)[56:168, 56:168]
 
 
@@ -299,12 +316,19 @@ def _shares_screen(track, done, open_tracks):
     return any(other is not track and other.first <= track.last for other in open_tracks)
 
 
-def analyse(path, info, follow, has_audio):
+def analyse(path, info, follow, has_audio, detect_every=DETECT_EVERY):
     """Find faces, follow them and (for follow=speaker) score who is talking.
 
-    Returns per-track arrays aligned to the analysis frames, plus the frames where the shot changes."""
+    Faces are looked for on every `detect_every`-th frame (and on the first frame of each shot
+    and the last frame of the video). Between two looks a face's box is filled in on a straight
+    line, and its crop for the speaker model is still cut from every frame, so the model sees
+    the mouth move at the full 25 frames a second.
+
+    Returns per-track arrays aligned to the analysis frames, plus the frames where the shot changes,
+    and how long each part took (seconds)."""
     import cv2
 
+    detect_every = max(1, min(int(detect_every), TRACK_GAP // 2))
     cv2.setNumThreads(min(4, available_cpus()))
     width, height = info["width"], info["height"]
     dec_w = min(width, DECODE_MAX_WIDTH) // 2 * 2
@@ -314,9 +338,12 @@ def analyse(path, info, follow, has_audio):
     det_h = even(round(dec_h * det_w / dec_w))
     det_scale = dec_w / det_w
 
+    timings = {"audio": 0.0, "decode": 0.0, "cuts": 0.0, "faces": 0.0, "crops": 0.0, "speaker": 0.0}
+    clock = time.perf_counter()
     detector = cv2.FaceDetectorYN.create(FACE_MODEL, "", (det_w, det_h), 0.6, 0.3, 50)
     audio = read_audio(path) if (follow == "speaker" and has_audio) else np.zeros(0, dtype=np.int16)
     want_crops = follow == "speaker" and audio.size > 0
+    timings["audio"] += time.perf_counter() - clock
 
     proc = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={FPS},scale={dec_w}:{dec_h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
@@ -329,62 +356,104 @@ def analyse(path, info, follow, has_audio):
     recent = []
     n = 0
     shot = 0
+    pending = {}  # frames since the last look for faces, by number (only kept when crops are wanted)
+    last_look = -1
 
     def finish(track):
         if len(track.frames) >= MIN_TRACK:
             if want_crops and _shares_screen(track, done, open_tracks):
+                t0 = time.perf_counter()
                 track.scores = score_track(track, audio)
+                timings["speaker"] += time.perf_counter() - t0
             track.crops = []
             done.append(track)
 
+    def look(f, frame, small):
+        """Find faces on frame f, extend the tracks to it and fill in the frames since the last look."""
+        t0 = time.perf_counter()
+        _, faces = detector.detect(small)
+        timings["faces"] += time.perf_counter() - t0
+        t0 = time.perf_counter()
+        used = set()
+        for d in ([] if faces is None else faces):
+            x, y, w, h = [float(v) * det_scale for v in d[:4]]
+            if w < MIN_FACE_PX * dec_w / 1280:
+                continue
+            box = (x, y, x + w, y + h)
+            best, best_iou = None, 0.3
+            for t in open_tracks:
+                if id(t) in used or f - t.last > TRACK_GAP:
+                    continue
+                o = _iou(box, t.boxes[-1])
+                if o > best_iou:
+                    best, best_iou = t, o
+            if best is None:
+                best = Track(len(open_tracks) + len(done), shot)
+                open_tracks.append(best)
+            else:
+                prev, pbox = best.last, best.boxes[-1]
+                for g in range(prev + 1, f):
+                    if g not in pending:
+                        continue
+                    k = (g - prev) / (f - prev)
+                    gbox = tuple(p + (q - p) * k for p, q in zip(pbox, box))
+                    best.add(g, gbox, _face_crop(pending[g], gbox, cv2) if want_crops else None)
+            used.add(id(best))
+            best.add(f, box, _face_crop(frame, box, cv2) if want_crops else None)
+        timings["crops"] += time.perf_counter() - t0
+
+    last = None  # the newest frame read, kept so the video's last frame can be looked at
     try:
         while True:
+            t0 = time.perf_counter()
             buf = proc.stdout.read(frame_bytes)
+            timings["decode"] += time.perf_counter() - t0
             if len(buf) < frame_bytes:
                 break
             frame = np.frombuffer(buf, np.uint8).reshape(dec_h, dec_w, 3)
+            t0 = time.perf_counter()
             small = cv2.resize(frame, (det_w, det_h))
 
             hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
             hist = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
             cv2.normalize(hist, hist)
+            new_shot = False
             if prev_hist is not None:
                 change = cv2.compareHist(prev_hist, hist, cv2.HISTCMP_BHATTACHARYYA)
                 usual = float(np.median(recent)) if recent else 0.0
                 if change > CUT_THRESHOLD and change > CUT_RATIO * usual and n - cuts[-1] > FPS // 2:
-                    cuts.append(n)
-                    shot += 1
-                    for t in open_tracks:
-                        finish(t)
-                    open_tracks = []
+                    new_shot = True
                 recent = (recent + [change])[-FPS:]
             prev_hist = hist
+            timings["cuts"] += time.perf_counter() - t0
 
-            _, faces = detector.detect(small)
-            used = set()
-            for d in ([] if faces is None else faces):
-                x, y, w, h = [float(v) * det_scale for v in d[:4]]
-                if w < MIN_FACE_PX * dec_w / 1280:
-                    continue
-                box = (x, y, x + w, y + h)
-                best, best_iou = None, 0.3
+            if new_shot:
+                # Look at the old shot's last frame before closing its tracks, so they reach the cut.
+                if last is not None and last_look < n - 1:
+                    look(n - 1, *last)
+                cuts.append(n)
+                shot += 1
                 for t in open_tracks:
-                    if id(t) in used or n - t.last > TRACK_GAP:
-                        continue
-                    o = _iou(box, t.boxes[-1])
-                    if o > best_iou:
-                        best, best_iou = t, o
-                if best is None:
-                    best = Track(len(open_tracks) + len(done), shot)
-                    open_tracks.append(best)
-                used.add(id(best))
-                best.add(n, box, _face_crop(frame, box, cv2) if want_crops else None)
+                    finish(t)
+                open_tracks = []
+                pending = {}
+
+            if new_shot or n == 0 or n - last_look >= detect_every:
+                look(n, frame, small)
+                last_look = n
+                pending = {}
+            elif want_crops:
+                pending[n] = frame
 
             still = []
             for t in open_tracks:
                 (still.append(t) if n - t.last <= TRACK_GAP else finish(t))
             open_tracks = still
+            last = (frame, small)
             n += 1
+        if last is not None and last_look < n - 1:
+            pending.pop(n - 1, None)
+            look(n - 1, *last)
     finally:
         proc.stdout.close()
         proc.wait()
@@ -409,7 +478,7 @@ def analyse(path, info, follow, has_audio):
         if hasattr(t, "scores"):
             score[span] = t.scores[: len(span)]
         tracks.append({"id": i, "cx": cx, "area": area, "score": score, "shot": t.shot})
-    return {"frames": n, "tracks": tracks, "cuts": cuts, "scored": want_crops}
+    return {"frames": n, "tracks": tracks, "cuts": cuts, "scored": want_crops, "timings": {k: round(v, 1) for k, v in timings.items()}}
 
 
 # --------------------------------------------------------------------------- camera path
@@ -629,6 +698,7 @@ def reframe_video(src, out, work_dir, options=None):
         result["speakers"] = [s for s in speaker_segments(who, analysis["cuts"])]
         result["switches"] = max(0, sum(1 for s in result["speakers"] if s["face"] >= 0) - 1)
         result["camera_cuts"] = len(analysis["cuts"]) - 1
+        result["analysis_parts"] = analysis["timings"]
         if not analysis["tracks"]:
             result["note"] = "No faces were found, so the frame stayed in the middle."
         elif follow == "speaker" and not analysis["scored"]:
