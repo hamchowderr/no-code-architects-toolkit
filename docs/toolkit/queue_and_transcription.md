@@ -57,6 +57,63 @@ On the shared toolkit (AMD EPYC 7543P, 6 CPUs, `base` model, 81 s of speech with
 timings): int8 on one thread, the old default there, took 21.2 s; float32 on three
 threads, the new default, 6.6 s; int8 on six threads 27.5 s.
 
+## Sizing an 8 CPU server
+
+Measured 2026-12-05 on a server that runs only the toolkit: AMD EPYC 9354P with VNNI,
+8 CPUs, container memory limit 28 GB, `QUEUE_WORKERS=4`, `GUNICORN_WORKERS=2`, `base` model.
+Jobs were sent with a `webhook_url` and timed by the toolkit (`run_time`). Peak memory is
+the container's highest use while the jobs ran, minus its use just before.
+
+One job at a time:
+
+| Job | Video | Time | Peak memory |
+|---|---|---|---|
+| `/v1/media/transcribe` (word timings) | 81 s | 4.3 s | +0.25 GB |
+| `/v1/media/transcribe` (word timings) | 8 min | 22.0 s | +0.40 GB |
+| `/v1/media/generate/ass` | 81 s | 5.5 s | +0.27 GB |
+| `/v1/ffmpeg/compose` (1080 wide, veryfast) | 81 s | 6.3 s | +0.28 GB |
+| `/v1/ffmpeg/compose` (1080 wide, veryfast) | 8 min | 32.5 s | +0.30 GB |
+| `/v1/video/cut` (one 5 s cut) | 81 s | 45.0 s | +0.84 GB |
+| `/v1/video/thumbnail/frames` | 81 s | 9.2 s | +0.13 GB |
+| `/v1/video/reframe` 9:16, `follow: center` | 81 s | 15.9 s | +0.60 GB |
+| `/v1/video/reframe` 9:16, `follow: speaker` | 81 s | 63.3 s | +0.96 GB |
+| `/v1/video/reframe` 9:16, `follow: speaker` | 8 min | 362.6 s | +1.11 GB |
+
+Several at once (`follow: speaker` on the 8 min video):
+
+| Sent together | All done after | Each job | Peak memory | Average CPU |
+|---|---|---|---|---|
+| 1 | 6.0 min | 6.0 min | +1.1 GB | 57% |
+| 2 | 7.8 min | 7.7 min | +1.5 GB | 88% |
+| 4 | 13.8 min | 13.5 to 13.8 min | +4.0 GB (7.8 GB in all) | 97% |
+
+Four 81 s `follow: speaker` jobs together finished in 2.4 min. A mixed batch of eight
+(one 8 min `follow: speaker`, an 8 min transcription and compose, and five short jobs) peaked
+at 6.7 GB; the 8 min transcription took 145 s instead of 22 s because it shared the CPUs.
+
+Whisper models, 81 s of clear speech with word timings, int8, 4 threads, run inside the
+container. "Differs" is the share of words that differ from `large-v3-turbo`:
+
+| Model | Time | Memory | Differs |
+|---|---|---|---|
+| `base` | 2.5 s | 0.4 GB | 3.5% |
+| `base` (float32) | 3.8 s | 0.6 GB | 4.0% |
+| `small` | 7.4 s | 0.7 GB | 3.1% |
+| `distil-large-v3` | 18.9 s | 1.6 GB | 2.2% |
+| `medium` | 22.1 s | 1.6 GB | 1.8% |
+| `large-v3-turbo` | 44.4 s | 1.7 GB | (reference) |
+
+Recommended for this size of server:
+
+- `QUEUE_WORKERS=4`. Memory is not the limit: four heavy jobs peaked at 7.8 GB of 28 GB.
+  The CPUs are: one `follow: speaker` job already uses about 60% of them, and four together
+  use 97%. Four at once finished 4 jobs in 13.8 min, against 24 min one after another
+  and 15.6 min two at a time, so more workers would make each job slower for little gain.
+- `WHISPER_MODEL=base` (the default). Bigger models changed under 2% of the words on clear
+  speech and took 3 to 18 times as long. Try `small` only if captions on noisy audio need it.
+- `WHISPER_COMPUTE_TYPE` unset. This processor has VNNI, so the default picks int8, which
+  was 1.5 times as fast as float32 here.
+
 ## Tests
 
     pip install -r requirements.txt fakeredis pytest
