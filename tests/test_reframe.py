@@ -302,3 +302,74 @@ def test_a_face_sharing_the_screen_is_scored():
     assert rf._shares_screen(a, done=[_track(40, 90)], open_tracks=[])
     assert rf._shares_screen(a, done=[], open_tracks=[_track(30, 70)])
     assert rf._shares_screen(a, done=[_track(0, 10)], open_tracks=[])
+
+
+# --- Speed: faces looked for a few times a second ---------------------------------------------
+
+def _padded_face_crop(frame, box):
+    """The crop as LR-ASD's demo cuts it: pad the whole frame, then slice (the slow way)."""
+    import cv2
+
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    bs = max(w, h) / 2
+    cs = 0.40
+    cx, cy = x0 + w / 2, y0 + h / 2
+    pad = int(bs * 3) + 2
+    padded = cv2.copyMakeBorder(frame, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(110, 110, 110))
+    ya, yb = int(cy - bs) + pad, int(cy + bs * (1 + 2 * cs)) + pad
+    xa, xb = int(cx - bs * (1 + cs)) + pad, int(cx + bs * (1 + cs)) + pad
+    face = cv2.resize(padded[ya:yb, xa:xb], (224, 224))
+    return cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)[56:168, 56:168]
+
+
+@pytest.mark.parametrize("box", [
+    (300.0, 200.0, 380.5, 290.2),  # well inside the frame
+    (2.0, 5.0, 90.0, 100.0),  # touching the top left corner
+    (560.0, 300.0, 639.0, 359.0),  # running off the bottom right
+    (-20.0, -10.0, 40.0, 60.0),  # partly outside
+])
+def test_face_crop_is_the_same_as_cropping_a_padded_frame(box):
+    import cv2
+
+    rng = np.random.default_rng(1)
+    frame = rng.integers(0, 255, (360, 640, 3), dtype=np.uint8)
+    assert np.array_equal(rf._face_crop(frame, box, cv2), _padded_face_crop(frame, box))
+
+
+def test_faces_are_looked_for_every_fifth_frame_only(monkeypatch):
+    import cv2
+
+    looked = []
+    real_create = cv2.FaceDetectorYN.create
+
+    class Counting:
+        def __init__(self, detector):
+            self.detector = detector
+
+        def detect(self, image):
+            looked.append(1)
+            return self.detector.detect(image)
+
+    monkeypatch.setattr(cv2.FaceDetectorYN, "create", lambda *a: Counting(real_create(*a)))
+    info = rf.probe(SPEAKER)
+    analysis = rf.analyse(SPEAKER, info, "speaker", info["has_audio"])
+    frames = analysis["frames"]
+    assert len(looked) <= frames // rf.DETECT_EVERY + 2
+    # boxes are still filled in on every frame of each face's track
+    track = analysis["tracks"][0]
+    span = np.flatnonzero(np.isfinite(track["cx"]))
+    assert span.size == span[-1] - span[0] + 1
+    assert set(analysis["timings"]) == {"audio", "decode", "cuts", "faces", "crops", "speaker"}
+
+
+def test_looking_less_often_follows_the_same_face_as_every_frame():
+    info = rf.probe(CUT)
+    crop = rf.crop_box(info["width"], info["height"], "9:16")
+    paths = []
+    for every in (1, rf.DETECT_EVERY):
+        analysis = rf.analyse(CUT, info, "speaker", info["has_audio"], detect_every=every)
+        who = rf.choose_shots(analysis, "speaker", SETTINGS)
+        paths.append(rf.camera_path(analysis, who, info, crop, SETTINGS))
+    assert len(paths[0]) == len(paths[1])
+    assert np.abs(paths[0] - paths[1]).max() <= 8  # pixels of a 640 wide frame
