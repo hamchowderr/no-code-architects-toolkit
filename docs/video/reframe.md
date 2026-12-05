@@ -77,4 +77,4 @@ A source that is already as tall as the requested shape is trimmed in the middle
 
 ## Measured speed
 
-On a 4-core cloud CPU, a 120-second 720p clip with three people: analysis 66 s, render 32 s.
+On a 4-core cloud CPU, an 8-minute 1080p interview with two people: analysis 100 s, render 164 s.
