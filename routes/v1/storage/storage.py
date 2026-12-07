@@ -21,6 +21,7 @@ queue, with {"code": 200, "response": {...}, "message": "success"}.
 
     POST /v1/storage/info     which bucket, its public address; fails if the bucket does not answer
     POST /v1/storage/sign     {key, method: GET|PUT, expires_in, download_name}  -> {url}
+    POST /v1/storage/sign/many  {keys: [...], method: GET|PUT, expires_in}  -> {links: [{key, url}]}
     POST /v1/storage/list     {prefix, folders, next_token, max_keys}  -> {files, folders, next_token}
     POST /v1/storage/exists   {key}  -> {exists}
     POST /v1/storage/copy     {source, destination}  -> {key, etag}
@@ -87,6 +88,24 @@ def storage_sign():
     data = _body()
     return _answer(bucket.sign, data['key'], data.get('method', 'GET'),
                    data.get('expires_in', 3600), data.get('download_name'))
+
+
+@v1_storage_bp.route('/v1/storage/sign/many', methods=['POST'])
+@authenticate
+@validate_payload({
+    "type": "object",
+    "properties": {
+        "keys": {"type": "array", "items": KEY, "minItems": 1, "maxItems": bucket.MAX_SIGN_KEYS},
+        "method": {"type": "string", "enum": ["GET", "PUT", "get", "put"]},
+        "expires_in": {"type": "integer", "minimum": 1, "maximum": bucket.MAX_LINK_SECONDS},
+    },
+    "required": ["keys"],
+    "additionalProperties": False,
+})
+def storage_sign_many():
+    data = _body()
+    return _answer(bucket.sign_many, data['keys'], data.get('method', 'GET'),
+                   data.get('expires_in', 3600))
 
 
 @v1_storage_bp.route('/v1/storage/list', methods=['POST'])

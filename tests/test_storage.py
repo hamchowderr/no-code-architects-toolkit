@@ -55,7 +55,7 @@ def upload(client, key, data):
 
 
 def test_every_request_needs_the_api_key(client):
-    for path in ["info", "sign", "list", "exists", "copy", "delete", "folder",
+    for path in ["info", "sign", "sign/many", "list", "exists", "copy", "delete", "folder",
                  "upload/start", "upload/sign", "upload/complete", "upload/abort"]:
         status, _ = call(client, path, {"key": "a"}, key="wrong")
         assert status == 401, path
@@ -103,6 +103,25 @@ def test_sign_refuses_bad_settings(client):
     assert call(client, "sign", {"key": "a", "expires_in": 8 * 24 * 3600})[0] == 400
     assert call(client, "sign", {"key": "/a"})[0] == 400
     assert call(client, "sign", {})[0] == 400
+
+
+def test_sign_many_gives_a_working_link_for_each_file(client):
+    upload(client, "page/one.mp4", b"first")
+    upload(client, "page/two.mp4", b"second")
+    status, body = call(client, "sign/many", {"keys": ["page/one.mp4", "page/two.mp4"], "expires_in": 600})
+    assert status == 200, body
+    links = body["response"]["links"]
+    assert [link["key"] for link in links] == ["page/one.mp4", "page/two.mp4"]
+    assert [requests.get(link["url"]).content for link in links] == [b"first", b"second"]
+    assert body["response"]["method"] == "GET" and body["response"]["expires_in"] == 600
+
+
+def test_sign_many_refuses_bad_settings(client):
+    assert call(client, "sign/many", {"keys": []})[0] == 400
+    assert call(client, "sign/many", {"keys": [f"k{n}" for n in range(101)]})[0] == 400
+    assert call(client, "sign/many", {"keys": ["a", "/b"]})[0] == 400
+    assert call(client, "sign/many", {"keys": ["a"], "method": "DELETE"})[0] == 400
+    assert call(client, "sign/many", {"keys": ["a"], "download_name": "x"})[0] == 400
 
 
 def test_links_are_made_for_the_link_address(client, monkeypatch):
