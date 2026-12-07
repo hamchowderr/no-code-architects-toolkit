@@ -36,6 +36,7 @@ MAX_LINK_SECONDS = 7 * 24 * 60 * 60  # the SigV4 limit
 MAX_KEYS = 1000
 # S3 and R2 take at most 10,000 parts per file, each part up to 5 GiB.
 MAX_PARTS = 10000
+MAX_SIGN_KEYS = 100  # links per /v1/storage/sign/many request
 # Parts signed in one request, so a browser can ask for the next batch as it goes.
 MAX_SIGNED_PARTS = 1000
 # A file this size or more is copied in parts: one CopyObject call stops at 5 GiB.
@@ -189,6 +190,18 @@ def sign(key, method='GET', expires_in=3600, download_name=None):
         HttpMethod=method,
     )
     return {'url': url, 'method': method, 'expires_in': expires_in}
+
+
+def sign_many(keys, method='GET', expires_in=3600):
+    """A link for each of several files, in one request: a page of files needs one each."""
+    if not isinstance(keys, list) or not keys or len(keys) > MAX_SIGN_KEYS:
+        raise StorageError(f"keys must list 1 to {MAX_SIGN_KEYS} files.")
+    links = [sign(key, method, expires_in) for key in keys]
+    return {
+        'links': [{'key': key, 'url': link['url']} for key, link in zip(keys, links)],
+        'method': links[0]['method'],
+        'expires_in': links[0]['expires_in'],
+    }
 
 
 def _millis(when):
