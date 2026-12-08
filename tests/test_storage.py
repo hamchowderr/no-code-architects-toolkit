@@ -116,6 +116,18 @@ def test_sign_many_gives_a_working_link_for_each_file(client):
     assert body["response"]["method"] == "GET" and body["response"]["expires_in"] == 600
 
 
+def test_sign_many_makes_the_bucket_client_once(client, monkeypatch):
+    """Making a client takes about 0.1 s; signing is local. 25 files once took 3.2 s."""
+    from services.v1.storage import bucket
+    made = []
+    real = bucket._client
+    monkeypatch.setattr(bucket, "_client", lambda *a, **k: made.append(1) or real(*a, **k))
+    status, body = call(client, "sign/many", {"keys": [f"page/{n}.mp4" for n in range(25)]})
+    assert status == 200, body
+    assert len(body["response"]["links"]) == 25
+    assert len(made) == 1
+
+
 def test_sign_many_refuses_bad_settings(client):
     assert call(client, "sign/many", {"keys": []})[0] == 400
     assert call(client, "sign/many", {"keys": [f"k{n}" for n in range(101)]})[0] == 400
