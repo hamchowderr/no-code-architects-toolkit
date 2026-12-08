@@ -168,39 +168,55 @@ def download(key, path):
         _client(conf).download_fileobj(conf['bucket'], key, out)
 
 
-def sign(key, method='GET', expires_in=3600, download_name=None):
-    """A link that lets its holder GET (view, download) or PUT (upload) one file for a while."""
-    _check_key(key)
+def _link_rules(method, expires_in):
     method = (method or 'GET').upper()
     if method not in ('GET', 'PUT'):
         raise StorageError("method must be GET or PUT.")
     expires_in = int(expires_in)
     if expires_in < 1 or expires_in > MAX_LINK_SECONDS:
         raise StorageError(f"expires_in must be between 1 and {MAX_LINK_SECONDS} seconds.")
-    conf = settings()
-    params = {'Bucket': conf['bucket'], 'Key': key}
+    return method, expires_in
+
+
+def _presign(client, conf, key, method, expires_in, download_name=None):
+    params = {'Bucket': conf['bucket'], 'Key': _check_key(key)}
     if download_name and method == 'GET':
         # Makes the link download the file under this name instead of opening it.
         safe = download_name.replace('"', '').replace('\\', '').replace('\n', ' ').replace('\r', ' ')
         params['ResponseContentDisposition'] = f'attachment; filename="{safe}"'
-    url = _client(conf, for_links=True).generate_presigned_url(
+    return client.generate_presigned_url(
         'get_object' if method == 'GET' else 'put_object',
         Params=params,
         ExpiresIn=expires_in,
         HttpMethod=method,
     )
+
+
+def sign(key, method='GET', expires_in=3600, download_name=None):
+    """A link that lets its holder GET (view, download) or PUT (upload) one file for a while."""
+    _check_key(key)
+    method, expires_in = _link_rules(method, expires_in)
+    conf = settings()
+    url = _presign(_client(conf, for_links=True), conf, key, method, expires_in, download_name)
     return {'url': url, 'method': method, 'expires_in': expires_in}
 
 
 def sign_many(keys, method='GET', expires_in=3600):
-    """A link for each of several files, in one request: a page of files needs one each."""
+    """
+    A link for each of several files, in one request: a page of files needs one each.
+    Signing happens locally; making the bucket client is the slow part, so it is made once.
+    """
     if not isinstance(keys, list) or not keys or len(keys) > MAX_SIGN_KEYS:
         raise StorageError(f"keys must list 1 to {MAX_SIGN_KEYS} files.")
-    links = [sign(key, method, expires_in) for key in keys]
+    for key in keys:
+        _check_key(key)
+    method, expires_in = _link_rules(method, expires_in)
+    conf = settings()
+    client = _client(conf, for_links=True)
     return {
-        'links': [{'key': key, 'url': link['url']} for key, link in zip(keys, links)],
-        'method': links[0]['method'],
-        'expires_in': links[0]['expires_in'],
+        'links': [{'key': key, 'url': _presign(client, conf, key, method, expires_in)} for key in keys],
+        'method': method,
+        'expires_in': expires_in,
     }
 
 
