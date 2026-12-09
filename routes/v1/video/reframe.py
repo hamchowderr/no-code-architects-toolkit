@@ -45,6 +45,9 @@ ENDPOINT = "/v1/video/reframe"
         "min_hold": {"type": "number", "minimum": 0, "maximum": 30},
         "smoothing": {"type": "number", "minimum": 0, "maximum": 10},
         "output_width": {"type": "integer", "minimum": 144, "maximum": 4320},
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "exclusiveMinimum": 0},
+        "subtitles_url": {"type": "string", "format": "uri"},
         "path": {
             "type": "array",
             "minItems": 1,
@@ -68,8 +71,17 @@ def reframe(job_id, data):
     try:
         src = download_file(data["video_url"], work_dir)
         out = os.path.join(LOCAL_STORAGE_PATH, f"{job_id}_reframed.mp4")
-        options = {k: data.get(k) for k in ("aspect", "follow", "switch_after", "min_hold", "smoothing", "output_width", "path")}
-        result = service.reframe_video(src, out, work_dir, options)
+        options = {
+            k: data.get(k)
+            for k in ("aspect", "follow", "switch_after", "min_hold", "smoothing", "output_width", "path", "start", "end")
+        }
+        captions = None
+        if data.get("subtitles_url"):
+            # Saved under a fixed name, so the path in the FFmpeg filter holds no odd characters.
+            fetched = download_file(data["subtitles_url"], os.path.join(work_dir, "captions"))
+            captions = os.path.join(work_dir, "captions.ass")
+            shutil.move(fetched, captions)
+        result = service.reframe_video(src, out, work_dir, options, captions)
         try:
             result["file_url"] = upload_file(out)
         finally:

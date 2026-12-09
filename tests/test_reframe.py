@@ -217,6 +217,81 @@ def test_center_mode_does_not_look_for_faces(tmp_path, monkeypatch):
     assert result["path"] == [{"time": 0.0, "x": 219}]
 
 
+def duration_of(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True)
+    return float(out.stdout)
+
+
+def frame_at(path, seconds, ss_first=False):
+    """One small grey frame as numbers, to compare pictures."""
+    seek = ["-ss", str(seconds)]
+    cmd = ["ffmpeg", "-v", "error", *(seek if ss_first else []), "-i", path, *([] if ss_first else seek), "-frames:v", "1", "-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"]
+    return np.frombuffer(subprocess.run(cmd, capture_output=True).stdout, dtype=np.uint8).astype(int)
+
+
+def test_a_range_is_whole_seconds_inside_the_video():
+    info = {"duration": 10.0}
+    assert rf.choose_span(info) is None
+    assert rf.choose_span(info, 2, 5) == (2.0, 3.0)
+    assert rf.choose_span(info, None, 4) == (0.0, 4.0)
+    assert rf.choose_span(info, 6) == (6.0, 4.0)
+    assert rf.choose_span(info, 6, 99) == (6.0, 4.0)  # an end past the video stops at its end
+    with pytest.raises(rf.ReframeError, match="past the end"):
+        rf.choose_span(info, 10)
+    with pytest.raises(rf.ReframeError, match="after the start"):
+        rf.choose_span(info, 5, 5)
+
+
+def test_seeking_goes_before_the_input_only_for_a_range():
+    assert rf.seek_args({}) == []
+    assert rf.seek_args({"span": (1.5, 2.25)}) == ["-ss", "1.500", "-t", "2.250"]
+
+
+def test_render_seeks_and_burns_captions_in_one_pass(monkeypatch, tmp_path):
+    calls = []
+
+    class Done:
+        returncode = 0
+        stderr = ""
+
+    monkeypatch.setattr(rf.subprocess, "run", lambda cmd, **k: calls.append(cmd) or Done())
+    crop = {"width": 608, "height": 1080, "y": 0}
+    rf.render("in.mp4", "out.mp4", crop, [{"time": 0, "x": 10}], 1080, 1920, str(tmp_path / "c.txt"), True, {"span": (30, 160)}, "/w/it's.ass")
+    (cmd,) = calls
+    assert cmd[cmd.index("-i") - 4: cmd.index("-i")] == ["-ss", "30.000", "-t", "160.000"]
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert graph == "[0:v]crop=608:1080:10:0,scale=1080:1920:flags=lanczos,ass=filename='/w/it'\\''s.ass',setsar=1[v]"
+    assert cmd.count("libx264") == 1
+
+
+def test_a_range_is_cut_reframed_and_captioned_in_one_go(tmp_path, monkeypatch):
+    monkeypatch.setattr(rf, "analyse", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no")))
+    captions = tmp_path / "captions.ass"
+    captions.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 360\nPlayResY: 640\n\n"
+        "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, BackColour, BorderStyle, Outline, Shadow, Alignment, MarginV\n"
+        "Style: Default,Arial,120,&H00FFFFFF,&H00000000,3,0,0,5,0\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Text\n"
+        "Dialogue: 0,0:00:00.00,0:00:09.00,Default,HELLO\n"
+    )
+    plain, captioned = str(tmp_path / "plain.mp4"), str(tmp_path / "captioned.mp4")
+    options = {"follow": "center", "start": 2, "end": 5, "output_width": 360}
+    result = rf.reframe_video(SPEAKER, plain, str(tmp_path), options)
+    rf.reframe_video(SPEAKER, captioned, str(tmp_path), options, str(captions))
+    assert result["start"] == 2 and result["duration"] == 3
+    assert abs(duration_of(plain) - 3) < 0.15
+    assert size_of(captioned) == (360, 640)
+    # The clip starts on the source's picture at 2 s, cropped: its first frame matches a
+    # centre crop of that source frame far better than one from the start of the video.
+    first = frame_at(plain, 0.1)
+    want = subprocess.run(["ffmpeg", "-v", "error", "-ss", "2.1", "-i", SPEAKER, "-frames:v", "1", "-vf", "crop=ih*9/16:ih,scale=360:640,scale=64:36,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+    early = subprocess.run(["ffmpeg", "-v", "error", "-i", SPEAKER, "-frames:v", "1", "-vf", "crop=ih*9/16:ih,scale=360:640,scale=64:36,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+    want, early = (np.frombuffer(x, dtype=np.uint8).astype(int) for x in (want, early))
+    assert np.abs(first - want).mean() < np.abs(first - early).mean()
+    # The captions are in the picture.
+    assert np.abs(frame_at(captioned, 1) - frame_at(plain, 1)).mean() > 2
+
+
 def test_a_file_with_no_video_is_refused(tmp_path):
     audio = os.path.join(DATA, "jfk.ogg")
     with pytest.raises(rf.ReframeError):
@@ -275,6 +350,23 @@ def test_request_needs_the_api_key_and_a_video(client):
     assert res.status_code == 400
     res = client.post("/v1/video/reframe", json={"video_url": "https://x.example/a.mp4", "follow": "dog"}, headers={"X-API-Key": API_KEY})
     assert res.status_code == 400
+
+
+def test_request_takes_a_range_and_captions(client, file_server, tmp_path):
+    res = client.post(
+        "/v1/video/reframe",
+        json={"video_url": f"{file_server}/reframe_speaker.mp4", "follow": "center", "start": 1, "end": 3, "subtitles_url": f"{file_server}/reframe_captions.ass", "output_width": 360},
+        headers={"X-API-Key": API_KEY},
+    )
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["response"]["start"] == 1
+    assert abs(duration_of(client.uploads[0]) - 2) < 0.15
+
+
+def test_request_refuses_a_range_past_the_end(client, file_server):
+    res = client.post("/v1/video/reframe", json={"video_url": f"{file_server}/reframe_speaker.mp4", "start": 500}, headers={"X-API-Key": API_KEY})
+    assert res.status_code == 400
+    assert "past the end" in res.get_json()["message"]
 
 
 def test_request_says_when_the_file_is_not_a_video(client, file_server):

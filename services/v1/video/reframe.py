@@ -30,6 +30,10 @@ How it works:
 4. FFmpeg crops along that path (sendcmd drives the crop filter's x) and scales.
 
 A camera path can also be passed in, which skips steps 1 to 3.
+
+A range of the source (start, end) can be given: everything above reads only that range, and
+captions (an ASS file) can be burned in the same FFmpeg pass, so cutting a clip, following
+the speaker and adding captions cost one encode instead of three.
 """
 
 import json
@@ -72,6 +76,8 @@ DEFAULTS = {
     "min_hold": 1.5,  # never cut more often than this (seconds)
     "smoothing": 1.5,  # seconds over which movement within one shot is smoothed
     "output_width": 1080,
+    "start": None,  # seconds into the source to begin from (None: the beginning)
+    "end": None,  # seconds into the source to stop at (None: the end)
 }
 
 
@@ -158,9 +164,19 @@ def probe(path):
     }
 
 
-def read_audio(path):
+def seek_args(info):
+    """FFmpeg input options that read only the chosen range of the source (none for all of it).
+
+    Seeking on the input is frame-accurate when the frames are decoded or re-encoded."""
+    span = (info or {}).get("span")
+    if not span:
+        return []
+    return ["-ss", f"{span[0]:.3f}", "-t", f"{span[1]:.3f}"]
+
+
+def read_audio(path, info=None):
     out = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-"],
+        ["ffmpeg", "-v", "error", *seek_args(info), "-i", path, "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-"],
         capture_output=True,
     )
     if out.returncode != 0:
@@ -341,12 +357,12 @@ def analyse(path, info, follow, has_audio, detect_every=DETECT_EVERY):
     timings = {"audio": 0.0, "decode": 0.0, "cuts": 0.0, "faces": 0.0, "crops": 0.0, "speaker": 0.0}
     clock = time.perf_counter()
     detector = cv2.FaceDetectorYN.create(FACE_MODEL, "", (det_w, det_h), 0.6, 0.3, 50)
-    audio = read_audio(path) if (follow == "speaker" and has_audio) else np.zeros(0, dtype=np.int16)
+    audio = read_audio(path, info) if (follow == "speaker" and has_audio) else np.zeros(0, dtype=np.int16)
     want_crops = follow == "speaker" and audio.size > 0
     timings["audio"] += time.perf_counter() - clock
 
     proc = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={FPS},scale={dec_w}:{dec_h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+        ["ffmpeg", "-v", "error", *seek_args(info), "-i", path, "-vf", f"fps={FPS},scale={dec_w}:{dec_h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=dec_w * dec_h * 3 * 4,
     )
     frame_bytes = dec_w * dec_h * 3
@@ -613,20 +629,43 @@ def write_sendcmd(points, crop, path):
             fh.write(f"{p['time']:.3f} crop x {int(p['x'])};\n")
 
 
-def render(src, out, crop, points, out_w, out_h, cmd_path, has_audio):
+def render(src, out, crop, points, out_w, out_h, cmd_path, has_audio, info=None, captions=None):
     x0 = int(points[0]["x"]) if points else 0
     chain = f"crop={crop['width']}:{crop['height']}:{x0}:{crop['y']}"
     if len(points) > 1:
         write_sendcmd(points, crop, cmd_path)
         chain = f"sendcmd=f={cmd_path}," + chain
-    chain += f",scale={out_w}:{out_h}:flags=lanczos,setsar=1"
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", src, "-filter_complex", f"[0:v]{chain}[v]", "-map", "[v]"]
+    chain += f",scale={out_w}:{out_h}:flags=lanczos"
+    if captions:
+        # Burned after the crop, so the captions sit on the finished frame.
+        chain += f",ass=filename='{_filter_path(captions)}'"
+    chain += ",setsar=1"
+    cmd = ["ffmpeg", "-v", "error", "-y", *seek_args(info), "-i", src, "-filter_complex", f"[0:v]{chain}[v]", "-map", "[v]"]
     if has_audio:
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
     run = subprocess.run(cmd, capture_output=True, text=True)
     if run.returncode != 0:
         raise ReframeError(f"FFmpeg could not make the video: {run.stderr.strip()[-500:]}")
+
+
+def _filter_path(path):
+    """A file path for a filter argument inside single quotes (where only ' is special)."""
+    return path.replace("'", "'\\''")
+
+
+def choose_span(info, start=None, end=None):
+    """The part of the source to use, as (start, length) in seconds, or None for all of it."""
+    if start is None and end is None:
+        return None
+    duration = info["duration"]
+    start = float(start or 0)
+    end = duration if end is None else min(float(end), duration)
+    if duration and start >= duration:
+        raise ReframeError(f"The start ({start:g} s) is past the end of the video ({duration:g} s).")
+    if end <= start:
+        raise ReframeError("The end must come after the start.")
+    return (start, end - start)
 
 
 def output_size(aspect, output_width):
@@ -651,8 +690,11 @@ def clean_path(path, crop, width):
     return points
 
 
-def reframe_video(src, out, work_dir, options=None):
-    """Reframe the local video at src into out. Returns what happened (no file upload)."""
+def reframe_video(src, out, work_dir, options=None, captions=None):
+    """Reframe the local video at src into out. Returns what happened (no file upload).
+
+    options may hold start and end (seconds into src) to use only that range; captions is a
+    local ASS file burned into the result in the same pass."""
     settings = dict(DEFAULTS)
     settings.update({k: v for k, v in (options or {}).items() if v is not None})
     aspect, follow = settings["aspect"], settings["follow"]
@@ -663,6 +705,10 @@ def reframe_video(src, out, work_dir, options=None):
 
     started = time.perf_counter()
     info = probe(src)
+    span = choose_span(info, settings.get("start"), settings.get("end"))
+    if span:
+        info["span"] = span
+        info["duration"] = span[1]
     crop = crop_box(info["width"], info["height"], aspect)
     out_w, out_h = output_size(aspect, settings["output_width"])
     # The plain numbers first: apps that show a few facts from an answer show these.
@@ -672,6 +718,7 @@ def reframe_video(src, out, work_dir, options=None):
         "camera_cuts": 0,
         "note": None,
         "duration": round(info["duration"], 3),
+        "start": round(span[0], 3) if span else 0,
         "follow": follow,
         "aspect": aspect,
         "width": out_w,
@@ -706,7 +753,7 @@ def reframe_video(src, out, work_dir, options=None):
     result["analysis_seconds"] = round(time.perf_counter() - started, 1)
 
     t0 = time.perf_counter()
-    render(src, out, crop, points, out_w, out_h, os.path.join(work_dir, "camera.txt"), info["has_audio"])
+    render(src, out, crop, points, out_w, out_h, os.path.join(work_dir, "camera.txt"), info["has_audio"], info, captions)
     result["render_seconds"] = round(time.perf_counter() - t0, 1)
     result["path"] = points
     return result
