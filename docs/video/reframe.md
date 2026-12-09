@@ -26,7 +26,10 @@ With `follow: "largest_face"` the speaker model is skipped and the camera stays 
 | `min_hold` | number, 0 to 30 | `1.5` | Never cut more often than this many seconds |
 | `smoothing` | number, 0 to 10 | `1.5` | Seconds over which movement within one shot is smoothed |
 | `output_width` | integer, 144 to 4320 | `1080` | Width of the result; height follows from `aspect` |
-| `path` | array of `{time, x}` | | A camera path to use instead of working one out (for example the `path` from an earlier answer, corrected). `x` is the left edge of the crop in source pixels. |
+| `path` | array of `{time, x}` | | A camera path to use instead of working one out (for example the `path` from an earlier answer, corrected). `x` is the left edge of the crop in source pixels. With `start`, times count from `start`. |
+| `start` | number, seconds | `0` | Use the source from here. Only this range is read and analysed, and the result is that range |
+| `end` | number, seconds | end of the video | Stop here. An `end` past the video stops at its end |
+| `subtitles_url` | string | | An ASS captions file to burn into the result, in the same pass as the crop. Size it for the output (`PlayResX`/`PlayResY`) and time it from `start` |
 | `webhook_url` | string | | Send the answer here when done (recommended: analysis takes about 0.5 to 0.8 times the video's length on 4 CPUs) |
 | `id` | string | | Your own id, sent back |
 
@@ -71,9 +74,15 @@ With `follow: "largest_face"` the speaker model is skipped and the camera stays 
 
 A source that is already as tall as the requested shape is trimmed in the middle and not tracked.
 
+`start` in the answer is where the range began (`0` for the whole video), and `duration` is the range's length.
+
+### One clip, one encode
+
+Cutting a clip, reframing it and burning captions as three requests encodes the video three times. Sending `start`, `end` and `subtitles_url` here does all three in one FFmpeg pass. Measured on an 8-core server for a 2 min 40 s clip of a 1080p interview: 109 s as three requests (cut 27 s, reframe 56 s, captions 26 s), about 62 s as one (30 s analysis plus a 32 s one-pass encode).
+
 ## Errors
 
-`400` when the request is not valid or the file has no video in it; `500` for anything else, with the reason in `message`.
+`400` when the request is not valid, the file has no video in it, or `start`/`end` don't fit the video; `500` for anything else, with the reason in `message`.
 
 ## Measured speed
 
