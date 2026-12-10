@@ -39,6 +39,7 @@ import threading
 import numpy as np
 
 from services.cpu_limits import available_cpus
+from services.v1.media import shot_change
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +287,8 @@ def look_at_media(path, every=None):
 def camera_cuts(path):
     """When the picture cuts from one shot to another, in seconds.
 
-    The same test as reframe: the colour histogram of a frame against the one before, a cut
+    The same test as reframe: the colour and brightness of a frame against the one before
+    (shot_change), a cut
     when the change is large both by itself and next to the usual change over the last
     second, and never two within half a second. Slow dissolves are found after (see
     `dissolves`) and counted where they are halfway through.
@@ -310,10 +312,9 @@ def camera_cuts(path):
             if len(buf) < size:
                 break
             frame = np.frombuffer(buf, np.uint8).reshape(height, CUT_WIDTH, 3)
-            hist = cv2.calcHist([cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)], [0, 1], None, [16, 8], [0, 180, 0, 256])
-            cv2.normalize(hist, hist)
+            hist = shot_change.signature(cv2.cvtColor(frame, cv2.COLOR_BGR2HSV), cv2)
             if before is not None:
-                change = cv2.compareHist(before, hist, cv2.HISTCMP_BHATTACHARYYA)
+                change = shot_change.change(before, hist, cv2)
                 usual = float(np.median(recent)) if recent else 0.0
                 last = round(cuts[-1] * CUT_FPS) if cuts else -CUT_FPS
                 if change > CUT_THRESHOLD and change > CUT_RATIO * usual and n - last > CUT_FPS // 2:
@@ -337,14 +338,14 @@ def dissolves(hists):
     """Where the picture dissolves from one shot to another, in seconds: halfway through, or
     on the frame where a cut too soft for the frame-to-frame test happens.
 
-    `hists` holds a colour histogram for each frame read at CUT_FPS. A dissolve shows as a
+    `hists` holds a shot_change signature for each frame read at CUT_FPS. A dissolve shows as a
     large change between frames DISSOLVE_SPAN apart while the picture holds steady just
     before and just after, which a pan or zoom (always changing) does not.
     """
     import cv2
 
     def apart(a, b):
-        return cv2.compareHist(hists[a], hists[b], cv2.HISTCMP_BHATTACHARYYA)
+        return shot_change.change(hists[a], hists[b], cv2)
 
     span, steady = DISSOLVE_SPAN, STEADY_SPAN
     found, last_end = [], -1

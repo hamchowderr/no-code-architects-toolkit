@@ -47,6 +47,7 @@ import time
 import numpy as np
 
 from services.cpu_limits import available_cpus
+from services.v1.media import shot_change
 
 logger = logging.getLogger(__name__)
 
@@ -431,11 +432,10 @@ def analyse(path, info, follow, has_audio, detect_every=DETECT_EVERY):
             small = cv2.resize(frame, (det_w, det_h))
 
             hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-            hist = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
-            cv2.normalize(hist, hist)
+            hist = shot_change.signature(hsv, cv2)
             new_shot = False
             if prev_hist is not None:
-                change = cv2.compareHist(prev_hist, hist, cv2.HISTCMP_BHATTACHARYYA)
+                change = shot_change.change(prev_hist, hist, cv2)
                 usual = float(np.median(recent)) if recent else 0.0
                 if change > CUT_THRESHOLD and change > CUT_RATIO * usual and n - cuts[-1] > FPS // 2:
                     new_shot = True
