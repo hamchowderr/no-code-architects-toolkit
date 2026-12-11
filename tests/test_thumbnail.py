@@ -82,6 +82,23 @@ def test_scores_reward_a_big_face_good_light_and_sharpness():
     assert frames.combine({"face": 0, "sharp": 1, "light": 1}, has_faces=False) == 1.0
 
 
+def test_a_hand_over_the_face_loses_to_a_clear_face():
+    # Measured on a remote podcast: the finder drew one box around the guest's face and the
+    # hand over it, wider than his usual face and found with less confidence.
+    assert frames.clear_score(0.93) == 1.0 and frames.clear_score(0.7) == 0.0
+    assert frames.clear_score(0.769) == pytest.approx(0.345)
+    full = frames.full_face_width([0.165, 0.17, 0.17, 0.175, 0.245])
+    assert full == pytest.approx(0.1955)
+    assert frames.face_score(0.245, full) == 1.0 and frames.face_score(0.25) == 1.0
+    covered = frames.combine({"face": frames.face_score(0.245, full), "sharp": 0.638, "light": 0.9,
+                              "clear": frames.clear_score(0.769)}, has_faces=True)
+    clear = frames.combine({"face": frames.face_score(0.17, full), "sharp": 0.9, "light": 0.9,
+                            "clear": frames.clear_score(0.93)}, has_faces=True)
+    assert clear - covered > 0.15
+    # Faces usually bigger than GOOD_FACE still earn full marks at GOOD_FACE.
+    assert frames.full_face_width([0.4, 0.42]) == frames.GOOD_FACE and frames.full_face_width([]) == frames.GOOD_FACE
+
+
 def test_picked_frames_are_spread_through_the_video():
     samples = [{"time": t, "score": s} for t, s in [(1, 0.9), (1.5, 0.95), (2, 0.8), (6, 0.5), (9, 0.4)]]
     picked = frames.spread_pick(samples, 3, 10.0)
@@ -100,7 +117,8 @@ def test_picks_sharp_frames_with_faces_from_the_clip(tmp_path):
     assert min(b - a for a, b in zip(times, times[1:])) >= 2.0
     for f in result["frames"]:
         assert f["face"] is not None and 0 < f["face"]["width"] < 1
-        assert 0 <= f["score"] <= 1 and set(f["parts"]) == {"face", "sharp", "light"}
+        assert 0 <= f["score"] <= 1 and set(f["parts"]) == {"face", "sharp", "light", "clear"}
+        assert "sure" not in f["face"]
         assert size_of(f["path"]) == (640, 360)
 
 
