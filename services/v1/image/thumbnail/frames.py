@@ -24,7 +24,11 @@ asks for). Each sample is scored on three things a person would look for:
 - sharpness: how much fine detail the face (or the middle of the frame) has, measured as
   the spread of its Laplacian and compared with the video's own sharpest frames, so a
   frame caught mid-movement scores low;
-- light: how close the face's brightness is to a well-lit middle grey.
+- light: how close the face's brightness is to a well-lit middle grey;
+- clear: how sure the face finder is that it sees a whole face. A hand, a mug or a
+  microphone in front of the face lowers it, and the box it draws around face and hand
+  together is bigger than the face, so face size is judged against the video's own usual
+  face size: a bigger box earns nothing extra.
 
 The best frames are then picked so they are spread through the video, and each is saved
 as a full-size still. No AI service is called.
@@ -49,7 +53,9 @@ MODEL = os.path.join(
 SAMPLE_WIDTH = 640
 MAX_SAMPLES = 300
 GOOD_FACE = 0.25  # a face this share of the frame's width scores full marks
-WEIGHTS = {"face": 0.45, "sharp": 0.35, "light": 0.2}
+WEIGHTS = {"face": 0.3, "sharp": 0.35, "light": 0.15, "clear": 0.2}
+SURE = (0.7, 0.9)  # face finder confidence: 0.7 is its lowest find, 0.9 and up is a clear face
+CLEAR_FACE = 0.85  # frames whose face is this clear are used first
 ASKED_BONUS = 0.08  # times the caller asked for (best moments, storyboard) get a small lift
 MAX_COUNT = 12
 
@@ -68,15 +74,28 @@ def light_score(mean):
     return float(max(0.0, 1.0 - abs(mean - 140.0) / 140.0))
 
 
-def face_score(width_share):
-    return float(min(1.0, max(0.0, width_share) / GOOD_FACE))
+def face_score(width_share, full=GOOD_FACE):
+    """Full marks at `full` of the frame's width: GOOD_FACE, or less when the video's faces
+    are usually smaller, so an over-large box (a face with a hand over it) earns nothing extra."""
+    return float(min(1.0, max(0.0, width_share) / full))
+
+
+def clear_score(confidence):
+    """1 for a face the finder is sure of, falling to 0 at its lowest find."""
+    low, high = SURE
+    return float(min(1.0, max(0.0, (confidence - low) / (high - low))))
+
+
+def full_face_width(widths):
+    """The face width that earns full marks in this video: a little over its usual face."""
+    return min(GOOD_FACE, 1.15 * float(np.median(widths))) if widths else GOOD_FACE
 
 
 def combine(parts, has_faces):
     """One score from the parts. A video with no faces at all is judged on sharpness and light."""
     if not has_faces:
         return round(0.65 * parts["sharp"] + 0.35 * parts["light"], 4)
-    return round(sum(WEIGHTS[k] * parts[k] for k in WEIGHTS), 4)
+    return round(sum(WEIGHTS[k] * parts.get(k, 1.0) for k in WEIGHTS), 4)
 
 
 def spread_pick(samples, count, duration, keep=()):
@@ -116,7 +135,8 @@ def _measure(frame, detector, cv2):
         x0, y0 = max(0, int(x)), max(0, int(y))
         x1, y1 = min(w, int(x + fw)), min(h, int(y + fh))
         if x1 - x0 > 4 and y1 - y0 > 4:
-            face = {"x": x0 / w, "y": y0 / h, "width": (x1 - x0) / w, "height": (y1 - y0) / h}
+            face = {"x": x0 / w, "y": y0 / h, "width": (x1 - x0) / w, "height": (y1 - y0) / h,
+                    "sure": float(best[14])}
             region = grey[y0:y1, x0:x1]
     if face is None:
         region = grey[h // 4: 3 * h // 4, w // 4: 3 * w // 4]
@@ -178,18 +198,23 @@ def pick_frames(src, work_dir, count=6, times=()):
             (False, [s["detail"] for s in samples if not s["face"]]),
         )
     }
+    full = full_face_width([s["face"]["width"] for s in samples if s["face"]])
     for s in samples:
         parts = {
-            "face": round(face_score(s["face"]["width"] if s["face"] else 0.0), 3),
+            "face": round(face_score(s["face"]["width"] if s["face"] else 0.0, full), 3),
             "sharp": round(min(1.0, math.sqrt(s["detail"] / sharpest[bool(s["face"])])), 3),
             "light": round(light_score(s["brightness"]), 3),
         }
+        if s["face"]:
+            parts["clear"] = round(clear_score(s["face"]["sure"]), 3)
         s["parts"] = parts
         s["score"] = min(1.0, combine(parts, has_faces) + (ASKED_BONUS if s["asked"] else 0.0))
 
-    # When the video shows a person, thumbnails show them: frames without a face are only
-    # used when there are not enough frames with one.
-    picked = spread_pick([s for s in samples if s["face"]], count, duration)
+    # When the video shows a person, thumbnails show them: frames with a clear face first,
+    # then any face, and frames without a face only when there are not enough with one.
+    picked = spread_pick([s for s in samples if s["face"] and s["face"]["sure"] >= CLEAR_FACE], count, duration)
+    if len(picked) < count:
+        picked = spread_pick([s for s in samples if s["face"]], count, duration, keep=picked)
     if len(picked) < count:
         picked = spread_pick(samples, count, duration, keep=picked)
     out = []
@@ -201,7 +226,7 @@ def pick_frames(src, work_dir, count=6, times=()):
         )
         if result.returncode != 0 or not os.path.exists(path):
             continue
-        face = s["face"] and {k: round(v, 4) for k, v in s["face"].items()}
+        face = s["face"] and {k: round(v, 4) for k, v in s["face"].items() if k != "sure"}
         out.append({"time": s["time"], "score": round(s["score"], 3), "parts": s["parts"], "face": face or None, "path": path})
     logger.info("Thumbnail frames: %d samples, %d picked, faces=%s", len(samples), len(out), has_faces)
     return {"duration": round(duration, 3), "width": width, "height": height, "faces": has_faces, "frames": out}
