@@ -63,6 +63,38 @@ def test_a_camera_move_in_one_shot_is_not_a_cut(tmp_path):
     assert lk.camera_cuts(path) == []
 
 
+def test_finds_the_cut_in_black_and_white(tmp_path):
+    # With no colour, both shots have the same hue and saturation; only brightness tells
+    # them apart.
+    path = _make(tmp_path, "grey.mp4", "[0:v]format=gray,format=yuv420p[v]")
+    cuts = lk.camera_cuts(path)
+    assert len(cuts) == 1
+    assert 3.8 <= cuts[0] <= 4.2
+
+
+def test_finds_a_slow_dissolve_in_black_and_white(tmp_path):
+    path = _make(
+        tmp_path, "grey-dissolve.mp4",
+        "[0:v]trim=0:3.8,setpts=PTS-STARTPTS[a];[0:v]trim=4.2:8,setpts=PTS-STARTPTS[b];"
+        "[a][b]xfade=transition=dissolve:duration=1.5:offset=2.3,format=gray,format=yuv420p[v]",
+    )
+    cuts = lk.camera_cuts(path)
+    # Found once, inside the dissolve (2.3 s to 3.8 s) or on its last frame: in brightness
+    # the last step of this dissolve is the sharpest.
+    assert len(cuts) == 1
+    assert 2.3 <= cuts[0] <= 3.9
+
+
+def test_a_black_and_white_shot_has_no_cuts(tmp_path):
+    out = str(tmp_path / "grey-one-shot.mp4")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", os.path.join(DATA, "reframe_speaker.mp4"),
+         "-vf", "format=gray,format=yuv420p", out],
+        check=True,
+    )
+    assert lk.camera_cuts(out) == []
+
+
 def test_a_hard_cut_is_not_counted_twice():
     # The camera cut is found by the frame-to-frame test; the long-span test sees it too and
     # must not add a second cut beside it.
