@@ -20,7 +20,7 @@ The `/v1/video/thumbnail` endpoint allows users to extract a thumbnail image fro
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `video_url` | string (URI format) | Yes | URL of the video from which to extract the thumbnail |
-| `second` | number (minimum: 0) | No | Timestamp in seconds at which to extract the thumbnail (defaults to 0) |
+| `second` | number (minimum: 0) | No | Timestamp in seconds at which to extract the thumbnail. Leave it out and the best frame of the whole video is used: a clear, sharp, well-lit face, or the sharpest frame when nobody is on screen (the same picker as [`/v1/video/thumbnail/frames`](thumbnail_frames.md)) |
 | `webhook_url` | string (URI format) | No | URL to receive the processing result asynchronously |
 | `id` | string | No | Custom identifier for tracking the request |
 

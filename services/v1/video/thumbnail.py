@@ -17,25 +17,35 @@
 
 
 import os
+import shutil
+import tempfile
 import ffmpeg
 from config import LOCAL_STORAGE_PATH
 from services import nextcloud
+from services.file_management import download_file
 
-def extract_thumbnail(video_url, job_id, second=0):
+def extract_thumbnail(video_url, job_id, second=None):
     """
     Extract a thumbnail from a video at the specified timestamp.
     Uses ffmpeg direct streaming to avoid downloading the entire video file.
 
+    Without a timestamp, the best frame of the whole video is used: the one the frame picker
+    of /v1/video/thumbnail/frames scores highest (a clear, sharp, well-lit face, or the
+    sharpest frame when nobody is on screen). Many recordings open on black or a waiting
+    screen, so the first frame is rarely a good picture.
+
     Args:
         video_url (str): URL of the video to extract thumbnail from
         job_id (str): Unique identifier for the job
-        second (float): Timestamp in seconds to extract the thumbnail from (default: 0)
+        second (float | None): Timestamp in seconds, or None to pick the best frame
 
     Returns:
         str: Path to the extracted thumbnail image
     """
     # Set output path for the thumbnail
     thumbnail_path = os.path.join(LOCAL_STORAGE_PATH, f"{job_id}_thumbnail.jpg")
+    if second is None:
+        return best_frame(video_url, thumbnail_path)
 
     try:
         # Nextcloud share links point at a web page; get the file's own address
@@ -64,3 +74,19 @@ def extract_thumbnail(video_url, job_id, second=0):
         if os.path.exists(thumbnail_path):
             os.remove(thumbnail_path)
         raise
+
+
+def best_frame(video_url, thumbnail_path):
+    """Saves the video's best frame as `thumbnail_path` and returns the path."""
+    from services.v1.image.thumbnail.frames import pick_frames
+
+    work_dir = tempfile.mkdtemp(dir=LOCAL_STORAGE_PATH)
+    try:
+        src = download_file(video_url, work_dir)
+        picked = pick_frames(src, work_dir, count=1)["frames"]
+        if not picked:
+            raise FileNotFoundError("No frame could be read from this video")
+        shutil.move(picked[0]["path"], thumbnail_path)
+        return thumbnail_path
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
