@@ -51,6 +51,10 @@ The Media Transcription endpoint is part of the v1 API suite, providing audio/vi
 - `language` (string)
   - Optional
   - Description: Source language code for transcription
+
+- `words` (array of strings)
+  - Optional
+  - Description: Words to spell right. Up to 50 names or terms, each up to 50 characters, that the recording uses and that should come out spelled this way, such as `"Claude Code"` or `"Remotion"`. They are given to the speech model as hints for every part of the recording, so it picks these spellings where the sound fits. Use it for product names, people and jargon; common words need no help. Leave it out to transcribe as before.
   
 - `webhook_url` (string)
   - Format: URI

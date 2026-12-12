@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request
 from app_utils import validate_payload, queue_task_wrapper
 import logging
 from services.ass_toolkit import generate_ass_captions_v1
+from services.whisper_engine import WORDS_SCHEMA
 from services.authentication import authenticate
 from services.cloud_storage import upload_file
 import os
@@ -85,6 +86,7 @@ logger = logging.getLogger(__name__)
             }
         },
         "language": {"type": "string"},
+        "words": WORDS_SCHEMA,
         "segments": {
             "type": "array",
             "maxItems": 20000,
@@ -137,6 +139,7 @@ def generate_ass_v1(job_id, data):
     canvas_width = data.get('canvas_width')
     canvas_height = data.get('canvas_height')
     segments = data.get('segments')
+    words = data.get('words')
 
     logger.info(f"Job {job_id}: Received ASS generation request for {media_url}")
     logger.info(f"Job {job_id}: Settings received: {settings}")
@@ -154,7 +157,8 @@ def generate_ass_v1(job_id, data):
             language=language,
             PlayResX=canvas_width,
             PlayResY=canvas_height,
-            segments=segments
+            segments=segments,
+            words=words
         )
         if isinstance(output, dict) and 'error' in output:
             if 'available_fonts' in output:

@@ -48,6 +48,27 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "base"
 
+# Words to spell right: names and jargon the model would otherwise mishear ("Claude Code",
+# "Remotion"). They reach faster-whisper as hotwords, which go in front of every 30 second
+# window; Whisper keeps half its 448 token context for that, so the list stays short.
+MAX_WORDS = 50
+MAX_WORD_LENGTH = 50
+WORDS_SCHEMA = {
+    "type": "array",
+    "items": {"type": "string", "minLength": 1, "maxLength": MAX_WORD_LENGTH},
+    "maxItems": MAX_WORDS,
+}
+
+
+def hotwords_from(words):
+    """The words as one hint for faster-whisper, blanks and repeats left out; None when empty."""
+    seen = []
+    for word in words or []:
+        word = " ".join(str(word).split())
+        if word and word.lower() not in (w.lower() for w in seen):
+            seen.append(word)
+    return ", ".join(seen) or None
+
 _models = {}
 _models_lock = threading.Lock()
 
@@ -204,12 +225,12 @@ def _segment_dict(segment, word_timestamps):
     return data
 
 
-def transcribe(media_path, task="transcribe", language=None, word_timestamps=False, model_size=None):
+def transcribe(media_path, task="transcribe", language=None, word_timestamps=False, model_size=None, words=None):
     """
     Transcribes (or translates to English) an audio or video file.
 
     Returns {"text": str, "segments": [dict], "language": str}, the shape openai-whisper's
-    model.transcribe() returned.
+    model.transcribe() returned. `words` are words to spell right (see hotwords_from).
     """
     model = get_model(model_size)
     options = {
@@ -220,6 +241,9 @@ def transcribe(media_path, task="transcribe", language=None, word_timestamps=Fal
     }
     if language and language != "auto":
         options["language"] = language
+    hotwords = hotwords_from(words)
+    if hotwords:
+        options["hotwords"] = hotwords
 
     segments_iter, info = model.transcribe(media_path, **options)
     # The segments come from a generator: decoding happens while it is read.

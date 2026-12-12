@@ -20,6 +20,7 @@ from flask import Blueprint, jsonify
 from app_utils import validate_payload, queue_task_wrapper
 import logging
 from services.ass_toolkit import generate_ass_captions_v1
+from services.whisper_engine import WORDS_SCHEMA
 from services.authentication import authenticate
 from services.cloud_storage import upload_file
 import os
@@ -103,7 +104,8 @@ logger = logging.getLogger(__name__)
         },
         "webhook_url": {"type": "string", "format": "uri"},
         "id": {"type": "string"},
-        "language": {"type": "string"}
+        "language": {"type": "string"},
+        "words": WORDS_SCHEMA
     },
     "required": ["video_url"],
     "additionalProperties": False
@@ -118,6 +120,7 @@ def caption_video_v1(job_id, data):
     webhook_url = data.get('webhook_url')
     id = data.get('id')
     language = data.get('language', 'auto')
+    words = data.get('words')
 
     logger.info(f"Job {job_id}: Received v1 captioning request for {video_url}")
     logger.info(f"Job {job_id}: Settings received: {settings}")
@@ -130,7 +133,7 @@ def caption_video_v1(job_id, data):
         # This ensures position and alignment remain independent keys.
         
         # Process video with the enhanced v1 service
-        output = generate_ass_captions_v1(video_url, captions, settings, replace, exclude_time_ranges, job_id, language)
+        output = generate_ass_captions_v1(video_url, captions, settings, replace, exclude_time_ranges, job_id, language, words=words)
         
         if isinstance(output, dict) and 'error' in output:
             # Check if this is a font-related error by checking for 'available_fonts' key
