@@ -109,7 +109,13 @@ def get_media_metadata(media_url, job_id=None):
             
             for stream in probe_data['streams']:
                 stream_type = stream.get('codec_type')
-                
+
+                # Cover art inside a song (an MP3's or M4A's picture) is stored as a
+                # one-frame video stream; the file is still a song, not a video.
+                if stream_type == 'video' and stream.get('disposition', {}).get('attached_pic'):
+                    metadata['has_cover_art'] = True
+                    continue
+
                 if stream_type == 'video' and not has_video:
                     has_video = True
                     

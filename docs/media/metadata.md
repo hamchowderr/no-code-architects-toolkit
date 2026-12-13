@@ -75,6 +75,8 @@ This endpoint requires API authentication. See [Authentication](../toolkit/authe
 
 For audio-only files, video-related fields will not be included. Similarly, for video files without audio, audio-related fields will not be included.
 
+Cover art stored inside a song (the picture in an MP3, M4A or FLAC) is not counted as video: such a file has `has_video: false`, no video fields, and `has_cover_art: true`. A video that carries a cover picture as well keeps its real video fields and also has `has_cover_art: true`.
+
 **Queued (202 Accepted)**
 
 ```json
