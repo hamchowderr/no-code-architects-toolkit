@@ -48,6 +48,7 @@ ENDPOINT = "/v1/video/reframe"
         "start": {"type": "number", "minimum": 0},
         "end": {"type": "number", "exclusiveMinimum": 0},
         "subtitles_url": {"type": "string", "format": "uri"},
+        "screens": {"type": "string", "enum": ["crop", "fit"]},
         "path": {
             "type": "array",
             "minItems": 1,
@@ -73,7 +74,7 @@ def reframe(job_id, data):
         out = os.path.join(LOCAL_STORAGE_PATH, f"{job_id}_reframed.mp4")
         options = {
             k: data.get(k)
-            for k in ("aspect", "follow", "switch_after", "min_hold", "smoothing", "output_width", "path", "start", "end")
+            for k in ("aspect", "follow", "switch_after", "min_hold", "smoothing", "output_width", "path", "start", "end", "screens")
         }
         captions = None
         if data.get("subtitles_url"):

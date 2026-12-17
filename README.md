@@ -148,7 +148,10 @@ Each endpoint is supported by robust payload validation and detailed API documen
   - Trims a video by keeping only the content between specified start and end times.
 
 - **[`/v1/video/reframe`](docs/video/reframe.md)**
-  - Turns a wide video into a tall (or square) one that follows whoever is talking.
+  - Turns a wide video into a tall (or square) one that follows whoever is talking, or shows a slide whole.
+
+- **[`/v1/video/screens`](docs/video/screens.md)**
+  - Says, every few seconds of a video, whether it shows a camera shot, a slide, or a slide too crowded to read on a phone.
 
 - **[`/v1/video/motion`](docs/video/motion.md)**
   - Lays motion graphics (lower thirds, titles, stat cards, follow cards, tick lists, graphs, doodles and more) and sound effects over a video, in front of or behind the speaker, with sticker outlines and punch-ins. New pieces can be sent as their own HTML (blocks).
