@@ -11,6 +11,8 @@ Everything runs on the toolkit's CPU. No GPU and no outside service.
 3. The camera switches to a new speaker once they have talked for `switch_after` seconds, never more often than every `min_hold` seconds. When nobody on screen is talking (an off-camera voice, music, silence) it stays where it is.
 4. FFmpeg crops along that path and scales to the output size.
 
+With `screens: "fit"`, 12 frames of the clip are looked at first (as [`/v1/video/screens`](screens.md) does). When at least half are a slide or a shared screen, nothing is cropped: the whole picture is shown at the output's full width, in the middle of a darkened, blurred copy of itself, and the answer's `layout` is `"whole_screen"`. A clip mostly on camera is followed as usual (`layout: "follow"`).
+
 With `follow: "largest_face"` the speaker model is skipped and the camera stays on the biggest face. `follow: "center"` just crops the middle. A video with no sound follows the largest face.
 
 ## Request
@@ -29,6 +31,7 @@ With `follow: "largest_face"` the speaker model is skipped and the camera stays 
 | `path` | array of `{time, x}` | | A camera path to use instead of working one out (for example the `path` from an earlier answer, corrected). `x` is the left edge of the crop in source pixels. With `start`, times count from `start`. |
 | `start` | number, seconds | `0` | Use the source from here. Only this range is read and analysed, and the result is that range |
 | `end` | number, seconds | end of the video | Stop here. An `end` past the video stops at its end |
+| `screens` | `"crop"`, `"fit"` | `"crop"` | What to do with a clip that is mostly a slide or shared screen: crop it like any other (`crop`), or show it whole (`fit`) |
 | `subtitles_url` | string | | An ASS captions file to burn into the result, in the same pass as the crop. Size it for the output (`PlayResX`/`PlayResY`) and time it from `start` |
 | `webhook_url` | string | | Send the answer here when done (recommended: analysis takes about 0.5 to 0.8 times the video's length on 4 CPUs) |
 | `id` | string | | Your own id, sent back |
@@ -50,7 +53,7 @@ With `follow: "largest_face"` the speaker model is skipped and the camera stays 
   "response": {
     "file_url": "https://bucket.example.com/1b2c..._reframed.mp4",
     "width": 1080, "height": 1920,
-    "aspect": "9:16", "follow": "speaker",
+    "aspect": "9:16", "follow": "speaker", "layout": "follow",
     "source": {"width": 1280, "height": 720},
     "crop": {"width": 404, "height": 720},
     "duration": 120.1,

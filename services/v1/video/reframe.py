@@ -48,6 +48,7 @@ import numpy as np
 
 from services.cpu_limits import available_cpus
 from services.v1.media import shot_change
+from services.v1.video import screens
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,12 @@ DEFAULTS = {
     "output_width": 1080,
     "start": None,  # seconds into the source to begin from (None: the beginning)
     "end": None,  # seconds into the source to stop at (None: the end)
+    "screens": "crop",  # crop | fit: with fit, a clip that is mostly a slide or shared screen is shown whole
 }
+
+SCREEN_LOOKS = 12  # frames looked at to tell whether a clip is mostly a slide
+FIT_BLUR_SCALE = 8  # the background is blurred on a copy this many times smaller
+FIT_DARKEN = -0.3  # ...and darkened, so white captions read over a white slide
 
 
 class ReframeError(Exception):
@@ -636,11 +642,28 @@ def render(src, out, crop, points, out_w, out_h, cmd_path, has_audio, info=None,
         write_sendcmd(points, crop, cmd_path)
         chain = f"sendcmd=f={cmd_path}," + chain
     chain += f",scale={out_w}:{out_h}:flags=lanczos"
+    encode(src, out, f"[0:v]{chain}", has_audio, info, captions)
+
+
+def fit_filter(out_w, out_h):
+    """The whole picture at full width, in the middle of a darkened, blurred copy of itself."""
+    bw, bh = even(out_w / FIT_BLUR_SCALE), even(out_h / FIT_BLUR_SCALE)
+    return (
+        "[0:v]split=2[bgsrc][fgsrc];"
+        f"[bgsrc]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=8:2,"
+        f"scale={out_w}:{out_h},eq=brightness={FIT_DARKEN}[bg];"
+        f"[fgsrc]scale={out_w}:-2:flags=lanczos[fg];"
+        "[bg][fg]overlay=0:(H-h)/2"
+    )
+
+
+def encode(src, out, graph, has_audio, info=None, captions=None):
+    """Runs a filter graph on the source (its last output is the picture) and saves the result."""
     if captions:
-        # Burned after the crop, so the captions sit on the finished frame.
-        chain += f",ass=filename='{_filter_path(captions)}'"
-    chain += ",setsar=1"
-    cmd = ["ffmpeg", "-v", "error", "-y", *seek_args(info), "-i", src, "-filter_complex", f"[0:v]{chain}[v]", "-map", "[v]"]
+        # Burned on the finished frame.
+        graph += f",ass=filename='{_filter_path(captions)}'"
+    graph += ",setsar=1[v]"
+    cmd = ["ffmpeg", "-v", "error", "-y", *seek_args(info), "-i", src, "-filter_complex", graph, "-map", "[v]"]
     if has_audio:
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
@@ -690,6 +713,18 @@ def clean_path(path, crop, width):
     return points
 
 
+def is_screen(src, info):
+    """True when the clip (or its range) is mostly a slide or shared screen."""
+    start = info["span"][0] if info.get("span") else 0
+    length = info["duration"]
+    every = max(0.5, length / SCREEN_LOOKS) if length else screens.DEFAULT_EVERY
+    try:
+        found = screens.screen_map(src, every, start, start + length if length else None)
+    except screens.ScreensError:
+        return False
+    return screens.mostly_screen(found["frames"])
+
+
 def reframe_video(src, out, work_dir, options=None, captions=None):
     """Reframe the local video at src into out. Returns what happened (no file upload).
 
@@ -702,6 +737,8 @@ def reframe_video(src, out, work_dir, options=None, captions=None):
         raise ReframeError(f"Unknown shape {aspect}.")
     if follow not in ("speaker", "largest_face", "center"):
         raise ReframeError(f"Unknown follow mode {follow}.")
+    if settings["screens"] not in ("crop", "fit"):
+        raise ReframeError(f"Unknown screens mode {settings['screens']}.")
 
     started = time.perf_counter()
     info = probe(src)
@@ -720,6 +757,7 @@ def reframe_video(src, out, work_dir, options=None, captions=None):
         "duration": round(info["duration"], 3),
         "start": round(span[0], 3) if span else 0,
         "follow": follow,
+        "layout": "follow",
         "aspect": aspect,
         "width": out_w,
         "height": out_h,
@@ -727,6 +765,16 @@ def reframe_video(src, out, work_dir, options=None, captions=None):
         "crop": {"width": crop["width"], "height": crop["height"]},
         "speakers": [],
     }
+
+    if settings["screens"] == "fit" and crop["moves"] and not settings.get("path") and is_screen(src, info):
+        result["layout"] = "whole_screen"
+        result["note"] = "Mostly a slide or shared screen, so it is shown whole instead of cropped."
+        result["analysis_seconds"] = round(time.perf_counter() - started, 1)
+        t0 = time.perf_counter()
+        encode(src, out, fit_filter(out_w, out_h), info["has_audio"], info, captions)
+        result["render_seconds"] = round(time.perf_counter() - t0, 1)
+        result["path"] = []
+        return result
 
     centre_x = (info["width"] - crop["width"]) // 2
     if settings.get("path"):
