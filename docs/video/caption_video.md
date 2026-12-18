@@ -30,6 +30,7 @@ The request body must be a JSON object with the following properties:
 - `webhook_url` (string, optional): A URL to receive a webhook notification when the captioning process is complete.
 - `id` (string, optional): An identifier for the request.
 - `language` (string, optional): The language code for the captions (e.g., "en", "fr"). Defaults to "auto".
+- `words` (array of strings, optional): Words to spell right, used when the captions come from a fresh transcription. Up to 50 names or terms, each up to 50 characters, that the recording uses and that should come out spelled this way, such as `"Claude Code"` or `"Remotion"`. They are given to the speech model as hints for every part of the recording, so it picks these spellings where the sound fits. Use it for product names, people and jargon; common words need no help. Leave it out to transcribe as before.
 - `exclude_time_ranges` (array, optional): List of time ranges to skip when adding captions. Each item must be an object with:
   - `start`: (string, required) The start time of the excluded range, as a string timecode in `hh:mm:ss.ms` format (e.g., `00:01:23.456`).
   - `end`: (string, required) The end time, as a string timecode in `hh:mm:ss.ms` format, which must be strictly greater than `start`.
