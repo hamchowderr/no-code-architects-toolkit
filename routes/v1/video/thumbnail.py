@@ -42,10 +42,10 @@ logger = logging.getLogger(__name__)
 @queue_task_wrapper(bypass_queue=False)
 def generate_thumbnail(job_id, data):
     video_url = data.get('video_url')
-    second = data.get('second', 0)  # Default to 0 if not provided
+    second = data.get('second')  # None: the best frame of the whole video
     webhook_url = data.get('webhook_url')
 
-    logger.info(f"Job {job_id}: Received thumbnail extraction request for {video_url} at {second} seconds")
+    logger.info(f"Job {job_id}: Received thumbnail extraction request for {video_url} at {'the best frame' if second is None else f'{second} seconds'}")
 
     try:
         # Process thumbnail extraction
