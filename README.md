@@ -124,6 +124,9 @@ Each endpoint is supported by robust payload validation and detailed API documen
 - **[`/v1/toolkit/job/status`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/toolkit/job_status.md)**
   - Retrieves the status of a specific job by its ID.
 
+- **[`/v1/toolkit/job/cancel`](docs/toolkit/job_cancel.md)**
+  - Cancels a waiting or running job and frees its worker (needs the Redis queue).
+
 - **[`/v1/toolkit/jobs/status`](https://github.com/stephengpope/no-code-architects-toolkit/blob/main/docs/toolkit/jobs_status.md)**
   - Retrieves the status of all jobs within a specified time range.
 

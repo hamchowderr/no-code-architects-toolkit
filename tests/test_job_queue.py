@@ -305,3 +305,75 @@ def test_jobs_are_stored_as_json_not_pickle():
     decoded = json.loads(zlib.decompress(raw))
     assert decoded[2] == ["/v1/toolkit/test", {"x": 1}, "json-job", 1.0]
     job_queue.set_connection(None)
+
+
+# --- Cancelling a job ---------------------------------------------------------------------
+
+def cancel(client, job_id):
+    return post(client, "/v1/toolkit/job/cancel", {"job_id": job_id})
+
+
+def test_a_waiting_job_that_is_cancelled_never_runs(flask_app, fake_redis, webhook_sink):
+    client = flask_app.test_client()
+    job_id = post(client, "/v1/test/echo", {"value": "x", "id": "step-9", "webhook_url": webhook_sink.url}).get_json()["job_id"]
+
+    res = cancel(client, job_id)
+    assert res.status_code == 200
+    assert res.get_json()["response"]["job_status"] == "cancelled"
+    [hook] = webhook_sink.wait_for(1)
+    assert hook["body"]["code"] == job_queue.CANCELLED_CODE
+    assert hook["body"]["id"] == "step-9"
+    assert hook["body"]["message"] == job_queue.CANCELLED_MESSAGE
+
+    run_worker_until_empty()
+    time.sleep(0.3)
+    assert len(webhook_sink.received) == 1
+    assert job_queue.load_status(job_id)["job_status"] == "cancelled"
+
+
+def test_a_running_job_that_is_cancelled_is_handed_to_its_workers_pool(flask_app, fake_redis, webhook_sink):
+    job_id = _left_running(fake_redis, webhook_sink.url, "ncat-box-1-0-aaaa")
+
+    status = job_queue.cancel_job(job_id)
+    assert status["job_status"] == "cancelled"
+    [hook] = webhook_sink.wait_for(1)
+    assert hook["body"]["code"] == job_queue.CANCELLED_CODE
+
+    stopped = []
+    # Another pool's worker: left for that pool while it is alive.
+    from rq import Worker
+    fake_redis.set(Worker.redis_worker_namespace_prefix + "ncat-box-1-0-aaaa", "alive")
+    assert job_queue.stop_cancelled_jobs({"ncat-other-2-0-bbbb": lambda: stopped.append("other")}) == []
+    assert stopped == []
+    # The pool that holds it stops that worker, once.
+    assert job_queue.stop_cancelled_jobs({"ncat-box-1-0-aaaa": lambda: stopped.append("mine")}) == [job_id]
+    assert stopped == ["mine"]
+    assert job_queue.stop_cancelled_jobs({"ncat-box-1-0-aaaa": lambda: stopped.append("mine")}) == []
+    # A cancelled job is not failed again as abandoned once its worker is gone.
+    fake_redis.delete(Worker.redis_worker_namespace_prefix + "ncat-box-1-0-aaaa")
+    assert job_queue.fail_abandoned_jobs() == []
+    assert len(webhook_sink.received) == 1
+
+
+def test_a_finished_job_is_left_as_it_was(flask_app, fake_redis, webhook_sink):
+    client = flask_app.test_client()
+    job_id = post(client, "/v1/test/echo", {"value": "x", "webhook_url": webhook_sink.url}).get_json()["job_id"]
+    run_worker_until_empty()
+    webhook_sink.wait_for(1)
+
+    res = cancel(client, job_id)
+    assert res.status_code == 200
+    assert res.get_json()["response"]["job_status"] == "done"
+    assert res.get_json()["response"]["response"]["code"] == 200
+    time.sleep(0.3)
+    assert len(webhook_sink.received) == 1
+
+
+def test_cancelling_an_unknown_job_answers_404(flask_app, fake_redis):
+    assert cancel(flask_app.test_client(), "no-such-job").status_code == 404
+
+
+def test_cancelling_without_redis_answers_409(flask_app):
+    res = cancel(flask_app.test_client(), "any-job")
+    assert res.status_code == 409
+    assert "REDIS_URL" in res.get_json()["message"]["error"]

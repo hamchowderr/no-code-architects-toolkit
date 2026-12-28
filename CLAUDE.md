@@ -218,7 +218,7 @@ The `queue_task` decorator wraps this into full response with metadata:
 ### Job Status Tracking
 Job status files written to `{LOCAL_STORAGE_PATH}/jobs/{job_id}.json`
 
-Status values: `queued`, `running`, `done`, `failed`, `submitted`
+Status values: `queued`, `running`, `done`, `failed`, `submitted`, `cancelled`
 
 ### Webhook Pattern
 When `webhook_url` provided in request:
