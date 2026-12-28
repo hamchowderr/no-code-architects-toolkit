@@ -38,6 +38,12 @@ Settings (environment variables):
   JOB_STATUS_TTL       Seconds job status is kept in Redis. Default 604800 (7 days).
   ABANDONED_CHECK_SECONDS  How often worker.py looks for jobs a dead worker left. Default 60.
 
+A job can be cancelled (POST /v1/toolkit/job/cancel). A waiting job is taken off the
+queue. A running job is put on a list that worker.py checks every couple of seconds: the
+pool that holds it kills that worker's process group (the worker and its FFmpeg or Whisper
+children) and starts a fresh worker. Either way the status becomes "cancelled" and the
+webhook goes out with code 499, so whoever asked stops waiting.
+
 A job whose worker dies (the container restarts, the process is killed) would otherwise
 say "running" forever and never send its webhook. worker.py calls fail_abandoned_jobs()
 every minute: a running job whose worker has stopped checking in is marked done with a
@@ -55,6 +61,7 @@ logger = logging.getLogger(__name__)
 
 STATUS_KEY = "ncat:job:{}"
 STATUS_INDEX_KEY = "ncat:jobs"
+CANCEL_SET_KEY = "ncat:cancel"
 
 _connection = None
 
@@ -315,6 +322,120 @@ def fail_abandoned_jobs():
                 logger.error(f"Could not send the webhook for abandoned job {job_id}: {e}")
         failed.append(job_id)
     return failed
+
+
+# --- Cancelling a job ---------------------------------------------------------------------
+
+CANCELLED_MESSAGE = "The job was cancelled."
+CANCELLED_CODE = 499
+
+
+class CancelRefused(Exception):
+    """The job cannot be cancelled here; the message says why."""
+
+
+def was_cancelled(job_id):
+    status = load_status(job_id)
+    return bool(status) and status.get("job_status") == "cancelled"
+
+
+def cancel_job(job_id):
+    """
+    Cancels a waiting or running job and returns its status afterwards, or None when the
+    job is unknown. A job that already ended is returned as it is. Raises CancelRefused for
+    a job that did not go through the queue (it runs inside its own web request).
+    """
+    from rq.exceptions import NoSuchJobError
+    from rq.job import Job, JobStatus
+    from app_utils import log_job_status
+    from services.webhook import send_webhook
+
+    status = load_status(job_id)
+    if status is None:
+        return None
+    if status.get("job_status") not in ("queued", "running"):
+        return status
+
+    conn = get_connection()
+    try:
+        job = Job.fetch(job_id, connection=conn, serializer=serializer())
+    except NoSuchJobError:
+        raise CancelRefused("This job runs inside its own request, not on the queue, so it cannot be cancelled.")
+
+    rq_status = job.get_status(refresh=True)
+    if rq_status in (JobStatus.FINISHED, JobStatus.FAILED, JobStatus.STOPPED, JobStatus.CANCELED):
+        return load_status(job_id)
+    if rq_status == JobStatus.STARTED:
+        # worker.py's pool that holds it stops it (stop_cancelled_jobs).
+        conn.sadd(CANCEL_SET_KEY, job_id)
+    else:
+        job.cancel()
+
+    path, payload, _, queued_at = job.args
+    response = _failure_response(payload, job_id, path, CANCELLED_MESSAGE, queued_at)
+    response["code"] = CANCELLED_CODE
+    cancelled = {
+        "job_status": "cancelled",
+        "job_id": job_id,
+        "queue_id": queue_id(),
+        "process_id": status.get("process_id"),
+        "response": response,
+    }
+    log_job_status(job_id, cancelled)
+    if payload.get("webhook_url"):
+        try:
+            send_webhook(payload["webhook_url"], response)
+        except Exception as e:
+            logger.error(f"Could not send the webhook for cancelled job {job_id}: {e}")
+    return cancelled
+
+
+def stop_cancelled_jobs(workers):
+    """
+    Called by worker.py's pool. workers maps this pool's worker names to a function that
+    stops that worker. Stops every worker holding a cancelled job and returns the job ids.
+    A job another pool's worker holds is left for that pool.
+    """
+    from rq.exceptions import NoSuchJobError
+    from rq.job import Job, JobStatus
+
+    conn = get_connection()
+    stopped = []
+    for raw_id in conn.smembers(CANCEL_SET_KEY):
+        job_id = raw_id.decode() if isinstance(raw_id, bytes) else raw_id
+        try:
+            job = Job.fetch(job_id, connection=conn, serializer=serializer())
+        except NoSuchJobError:
+            conn.srem(CANCEL_SET_KEY, job_id)
+            continue
+        if job.get_status(refresh=True) != JobStatus.STARTED:
+            # It ended before it could be stopped.
+            conn.srem(CANCEL_SET_KEY, job_id)
+            continue
+        stop = workers.get(job.worker_name)
+        if stop is None:
+            if not _worker_alive(conn, job.worker_name):
+                conn.srem(CANCEL_SET_KEY, job_id)
+            continue
+        stop()
+        _forget_worker(conn, job.worker_name)
+        conn.srem(CANCEL_SET_KEY, job_id)
+        logger.info(f"Stopped worker {job.worker_name} for cancelled job {job_id}")
+        stopped.append(job_id)
+    return stopped
+
+
+def _forget_worker(conn, worker_name):
+    """A stopped worker cannot say goodbye itself; without this it counts as a worker until
+    its heartbeat runs out."""
+    from rq import Worker
+
+    try:
+        worker = Worker.find_by_key(Worker.redis_worker_namespace_prefix + worker_name, connection=conn)
+        if worker is not None:
+            worker.register_death()
+    except Exception as e:
+        logger.warning(f"Could not remove stopped worker {worker_name}: {e}")
 
 
 def _describe(rv):

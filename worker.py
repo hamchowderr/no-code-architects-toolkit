@@ -49,7 +49,10 @@ def worker_name(index):
     return f"ncat-{os.uname().nodename}-{os.getpid()}-{index}-{uuid.uuid4().hex[:8]}"
 
 
-def run_one_worker(index):
+def run_one_worker(index, name):
+    # Its own process group, so stopping it for a cancelled job also stops the FFmpeg or
+    # Whisper processes it started.
+    os.setsid()
     os.chdir(HERE)  # blueprints are discovered relative to the working directory
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
@@ -60,7 +63,7 @@ def run_one_worker(index):
     worker = SimpleWorker(
         [job_queue.get_queue()],
         connection=job_queue.get_connection(),
-        name=worker_name(index),
+        name=name,
         serializer=job_queue.serializer(),
     )
     logger.info(f"Worker {index} listening on queue '{job_queue.queue_name()}'")
@@ -84,6 +87,26 @@ def fail_abandoned_jobs():
 ABANDONED_CHECK_SECONDS = int(os.environ.get("ABANDONED_CHECK_SECONDS") or 60)
 
 
+def stop_cancelled_jobs(workers):
+    os.chdir(HERE)
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    from services import job_queue
+
+    try:
+        return job_queue.stop_cancelled_jobs(workers)
+    except Exception as e:
+        logger.error(f"Could not check for cancelled jobs: {e}")
+        return []
+
+
+def kill_group(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def worker_count():
     from services import job_queue
 
@@ -101,12 +124,15 @@ def main():
 
     ctx = multiprocessing.get_context("spawn")
     procs = {}
+    names = {}
     stopping = False
 
     def start(index):
-        p = ctx.Process(target=run_one_worker, args=(index,), name=f"ncat-worker-{index}")
+        name = worker_name(index)
+        p = ctx.Process(target=run_one_worker, args=(index, name), name=f"ncat-worker-{index}")
         p.start()
         procs[index] = p
+        names[index] = name
 
     def stop(signum, _frame):
         nonlocal stopping
@@ -127,6 +153,11 @@ def main():
         if time.time() - last_check >= ABANDONED_CHECK_SECONDS:
             last_check = time.time()
             fail_abandoned_jobs()
+        # The worker dies with its job; the loop below starts a fresh one.
+        stop_cancelled_jobs({
+            names[index]: (lambda pid=p.pid: kill_group(pid))
+            for index, p in procs.items() if p.is_alive()
+        })
         for index, p in list(procs.items()):
             if not p.is_alive() and not stopping:
                 logger.warning(f"Worker {index} exited with code {p.exitcode}; starting it again")

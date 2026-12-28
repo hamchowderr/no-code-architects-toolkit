@@ -121,6 +121,13 @@ def create_app():
         except Exception as e:
             logger.exception(f"Job {job_id} failed")
             response = (f"Internal error: {e}", request.path, 500)
+        try:
+            cancelled = job_queue.was_cancelled(job_id)
+        except Exception:
+            cancelled = False
+        if cancelled:
+            # Cancelled while it ran: its status and webhook already went out.
+            return {"job_id": job_id, "cancelled": True}, 499
         now = time.time()
         try:
             waiting = job_queue.queue_length()

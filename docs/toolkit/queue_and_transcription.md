@@ -27,6 +27,10 @@ The docker-compose files start a `redis` service and set `REDIS_URL` for you.
 More capacity: run more workers on other machines with the same image, the same
 environment (storage keys, `API_KEY`, `REDIS_URL`) and the command `python worker.py`.
 
+A queued job can be cancelled with [`/v1/toolkit/job/cancel`](job_cancel.md). A running
+job's worker is stopped, together with the FFmpeg or Whisper processes it started, and a
+fresh worker takes its place within a few seconds.
+
 If Redis cannot be reached, jobs fall back to the in-process queue rather than failing.
 
 Both defaults read the container's CPU limit (for example `cpus: '2'` in Docker or
