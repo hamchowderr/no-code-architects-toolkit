@@ -122,7 +122,7 @@ def page_html(layout, width, height, safe, badge, words, brand, assets, person, 
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width={width}, height={height}">
 {font_links(brand['heading_font'], brand['body_font'])}
 <style>{style}{CSS}</style></head>
-<body><div id="root" class="l-{layout} s-{shape}{' has-logo' if logo else ''}{' has-badge' if badge else ''}">{body}</div>
+<body><div id="root" class="l-{layout} s-{shape}{' has-logo logo-' + extra['logo_side'] if logo and extra.get('logo_side') else (' has-logo' if logo else '')}{' has-badge' if badge else ''}">{body}</div>
 <script>{FIT_JS}</script></body></html>
 """
 
@@ -244,6 +244,11 @@ img{display:block}
 .words .in{-webkit-text-stroke:var(--stroke) var(--ink);paint-order:stroke fill;text-shadow:0 calc(var(--u)*.5) calc(var(--u)*2) rgba(0,0,0,.55)}
 
 .logo{position:absolute;left:var(--sl);top:var(--st);height:calc(var(--u)*7);max-width:calc(var(--u)*26);object-fit:contain;filter:drop-shadow(0 calc(var(--u)*.3) calc(var(--u)*1) rgba(0,0,0,.45))}
+
+/* the logo moved off a spot where the video shows a logo of its own */
+#root.logo-left .logo{left:var(--sl);right:auto;transform:none}
+#root.logo-right .logo{left:auto;right:var(--sr);transform:none}
+#root.logo-center .logo{left:50%;right:auto;transform:translateX(-50%)}
 
 /* person, cut out */
 .person{position:absolute;object-fit:contain}

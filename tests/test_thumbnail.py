@@ -250,6 +250,46 @@ def test_words_and_logo_stay_inside_every_platforms_safe_area(still, tmp_path, l
             assert words["x"] + words["width"] <= 0.80 or words["y"] + words["height"] <= 0.84
 
 
+def test_finds_a_logo_laid_over_the_video_and_nothing_on_a_plain_one(tmp_path):
+    marked = str(tmp_path / "marked.mp4")
+    # The clip with a show's logo in its top-left corner: a white badge with dark lettering.
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", CLIP, "-vf",
+         "drawbox=x=12:y=10:w=110:h=44:color=white:t=fill,"
+         "drawtext=text='SHOW':x=22:y=18:fontsize=28:fontcolor=black",
+         "-an", marked],
+        check=True,
+    )
+    assert frames.logo_spots(marked) == {"left"}
+    assert frames.logo_spots(CLIP) == set()
+
+
+def test_the_team_logo_moves_off_or_leaves_a_spot_the_video_already_uses():
+    # Wide: top left, or top right for Sticker; the other corner when that one is taken.
+    assert thumbnail.logo_side("big_face", 1920, 1080) == "left"
+    assert thumbnail.logo_side("big_face", 1920, 1080, {"left"}) == "right"
+    assert thumbnail.logo_side("sticker", 1920, 1080, {"right"}) == "left"
+    assert thumbnail.logo_side("big_face", 1920, 1080, {"left", "right"}) is None
+    # Tall and square: the top middle, left off when the video has a logo there.
+    assert thumbnail.logo_side("big_face", 1080, 1920) == "center"
+    assert thumbnail.logo_side("big_face", 1080, 1920, {"center"}) is None
+
+
+@needs_browser
+def test_a_logo_already_in_the_corner_is_never_covered(still, tmp_path):
+    logo = tmp_path / "logo.svg"
+    logo.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="#ffffff"/></svg>')
+    made = thumbnail.make_thumbnails(
+        still, str(tmp_path / "out"), "headline_bar", ["youtube", "youtube_shorts"],
+        words="Why it works", logo_path=str(logo), logo_taken={"left", "center"},
+    )
+    by = {m["platform"]: m for m in made}
+    # Moved to the free top-right corner on the wide thumbnail...
+    assert by["youtube"]["boxes"]["logo"]["x"] > 0.5
+    # ...and left off the tall one, whose only logo spot is taken.
+    assert "logo" not in by["youtube_shorts"]["boxes"]
+
+
 @needs_browser
 def test_words_that_cannot_fit_are_refused_not_cut_off(still, tmp_path):
     with pytest.raises(thumbnail.ThumbnailError, match="do not fit on the YouTube"):
