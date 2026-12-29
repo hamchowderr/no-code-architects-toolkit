@@ -230,3 +230,54 @@ def pick_frames(src, work_dir, count=6, times=()):
         out.append({"time": s["time"], "score": round(s["score"], 3), "parts": s["parts"], "face": face or None, "path": path})
     logger.info("Thumbnail frames: %d samples, %d picked, faces=%s", len(samples), len(out), has_faces)
     return {"duration": round(duration, 3), "width": width, "height": height, "faces": has_faces, "frames": out}
+
+
+# Where a logo can sit along the top of the picture, as shares of its width.
+TOP_SPOTS = {"left": (0.0, 0.22), "center": (0.39, 0.61), "right": (0.78, 1.0)}
+TOP_BAND = 0.18  # the top share of the picture's height a logo sits in
+LOGO_SAMPLES = 12
+STILL = 0.8  # an edge in this share of the samples or more stays where it is
+LOGO_MIN = 0.03  # a spot whose still edges cover this share of it or more may hold a logo
+LOGO_OVER_USUAL = 3.0  # and must have this many times the picture's usual share of still edges
+
+
+def logo_spots(src, samples=LOGO_SAMPLES):
+    """The spots along the top ("left", "center", "right") where the video already shows a
+    logo of its own, such as a show's corner logo.
+
+    A logo laid over a video stays put while the people move and the cameras cut, and is
+    drawn with sharp edges, so it is found as a patch of edges that stay in place through
+    the video and are much denser than the picture's usual still edges (a plain studio
+    wall has some, a logo many)."""
+    import cv2
+
+    info = probe(src)
+    width, height, duration = info["width"], info["height"], info["duration"]
+    sw = min(SAMPLE_WIDTH, width) // 2 * 2
+    sh = max(2, round(height * sw / width) // 2 * 2)
+    edges = []
+    for n in range(samples):
+        frame = _frame_at(src, duration * (n + 0.5) / samples, sw, sh)
+        if frame is not None:
+            edges.append(cv2.Canny(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), 80, 160) > 0)
+    if len(edges) < 3:
+        return set()
+    still = np.mean(edges, axis=0) >= STILL
+    return still_spots(still)
+
+
+def still_spots(still):
+    """The top spots holding a logo, from a map of the edges that stay in place (True where
+    one stays): see logo_spots."""
+    h, w = still.shape
+    cells = [still[r * h // 5:(r + 1) * h // 5, c * w // 5:(c + 1) * w // 5].mean()
+             for r in range(5) for c in range(5)]
+    usual = float(np.median(cells))
+    band = still[: max(1, int(h * TOP_BAND))]
+    found = set()
+    for name, (x0, x1) in TOP_SPOTS.items():
+        share = float(band[:, int(w * x0):max(int(w * x0) + 1, int(w * x1))].mean())
+        if share >= LOGO_MIN and share >= LOGO_OVER_USUAL * usual:
+            found.add(name)
+    return found
+

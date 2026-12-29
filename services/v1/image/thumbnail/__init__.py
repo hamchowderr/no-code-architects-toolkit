@@ -127,9 +127,25 @@ def _launch(playwright):
     return playwright.chromium.launch(args=args)
 
 
+def logo_side(layout, width, height, taken=()):
+    """Where the team logo goes on a thumbnail of this size: "left", "center" or "right"
+    along the top, or None to leave it off. `taken` holds the spots where the video shows a
+    logo of its own (frames.logo_spots): the team logo never covers it, moving to the other
+    top corner of a wide thumbnail when that one is free, and left off otherwise."""
+    wide = width > height * 1.2
+    if not wide:
+        side = "center"
+    else:
+        side = "right" if layout == "sticker" else "left"
+    if side not in taken:
+        return side
+    other = {"left": "right", "right": "left"}.get(side)
+    return other if other and other not in taken else None
+
+
 def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=None, logo_path=None,
                     light_logo_path=None, text_style=None, png=False, face=None, fallback_layout=None,
-                    after_path=None, episode=None, point=None):
+                    after_path=None, episode=None, point=None, logo_taken=()):
     """Draws `layout` for each platform. Returns [{platform, label, width, height, layout, boxes, jpg, png?}].
 
     `fallback_layout` is drawn instead when `layout` cuts the person out and nobody is in
@@ -148,7 +164,7 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
         if person is None and fallback_layout and fallback_layout not in NEEDS_CUTOUT:
             return make_thumbnails(frame_path, work_dir, fallback_layout, platforms, words, brand, logo_path,
                                    light_logo_path, text_style, png, face, after_path=after_path,
-                                   episode=episode, point=point)
+                                   episode=episode, point=point, logo_taken=logo_taken)
         if person is None:
             raise ThumbnailError(
                 f"Nobody could be found in this frame, and the {LAYOUTS[layout]} layout cuts the person out. "
@@ -180,7 +196,10 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
             for name in platforms:
                 width, height, safe, label = PLATFORMS[name]
                 cw, ch, scale = render_size(width, height)
-                html = page_html(layout, cw, ch, safe, BADGE.get(name), words, brand, assets, person, text_style or {}, extra)
+                side = logo_side(layout, cw, ch, logo_taken) if assets.get("logo") else None
+                drawn = assets if side else {k: v for k, v in assets.items() if k != "logo"}
+                html = page_html(layout, cw, ch, safe, BADGE.get(name), words, brand, drawn, person,
+                                 text_style or {}, dict(extra, logo_side=side))
                 page_path = os.path.join(work_dir, f"{name}.html")
                 with open(page_path, "w", encoding="utf-8") as f:
                     f.write(html)

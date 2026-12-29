@@ -135,6 +135,9 @@ def thumbnail(job_id, data):
                 at = data.get("after_second", frames.probe(video)["duration"] * 0.9)
                 after = service.still_at(video, at, os.path.join(work_dir, "after.jpg"))
 
+        # The team logo never covers a logo the video already shows, such as a show's own.
+        logo_taken = frames.logo_spots(video) if video and (logo or light) else set()
+
         images = []
         for n, (frame, face, at, picked_by_us) in enumerate(stills, start=1):
             layout = layouts[(n - 1) % len(layouts)]
@@ -144,6 +147,7 @@ def thumbnail(job_id, data):
                 text_style=data.get("text_style"), png=data.get("png", False), face=face,
                 fallback_layout="headline_bar" if picked_by_us else None,
                 after_path=after, episode=data.get("episode"), point=data.get("point"),
+                logo_taken=logo_taken,
             )
             for item in made:
                 entry = {k: item[k] for k in ("platform", "label", "width", "height", "layout", "boxes")}
