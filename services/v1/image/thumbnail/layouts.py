@@ -108,6 +108,9 @@ def page_html(layout, width, height, safe, badge, words, brand, assets, person, 
         words = rest
     words = words_html(words)
     body = BODIES[layout](shape, words, logo, person, extra)
+    whole = shape == "wide" and extra.get("frame_tall") and layout in WHOLE_FRAME_LAYOUTS
+    if whole:
+        body = body.replace(FRAME, WHOLE_FRAME, 1)
     style = f"""
 :root{{--u:{unit:.3f}px;--w:{width}px;--h:{height}px;
 --st:{height * top / 100:.1f}px;--sr:{width * right / 100:.1f}px;--sb:{height * bottom / 100:.1f}px;--sl:{width * left / 100:.1f}px;
@@ -122,7 +125,7 @@ def page_html(layout, width, height, safe, badge, words, brand, assets, person, 
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width={width}, height={height}">
 {font_links(brand['heading_font'], brand['body_font'])}
 <style>{style}{CSS}</style></head>
-<body><div id="root" class="l-{layout} s-{shape}{' has-logo logo-' + extra['logo_side'] if logo and extra.get('logo_side') else (' has-logo' if logo else '')}{' has-badge' if badge else ''}">{body}</div>
+<body><div id="root" class="l-{layout} s-{shape}{' has-logo logo-' + extra['logo_side'] if logo and extra.get('logo_side') else (' has-logo' if logo else '')}{' has-badge' if badge else ''}{' frame-whole' if whole else ''}">{body}</div>
 <script>{FIT_JS}</script></body></html>
 """
 
@@ -221,6 +224,19 @@ def episode(shape, words, logo, person, extra):
 {_logo(logo)}"""
 
 
+# A tall frame (a vertical clip) on a wide thumbnail would be cropped to a band across the
+# middle, cutting off the head and chin. These layouts show it whole instead, on the right
+# over a blurred copy of itself, with the words kept to the left of it. Point At It keeps the crop: its ring is placed on the cropped picture.
+FRAME = '<img class="frame" src="frame.jpg" alt="">'
+WHOLE_FRAME = '<img class="frame blur" src="frame.jpg" alt=""><img class="frame whole" src="frame.jpg" alt="">'
+WHOLE_FRAME_LAYOUTS = {"clean_cover", "headline_bar", "episode"}
+
+
+def is_tall(width, height):
+    """Whether a picture is portrait, like a frame of a vertical clip."""
+    return height > width * 1.2
+
+
 BODIES = {
     "big_face": big_face, "sticker": sticker, "headline_bar": headline_bar, "clean_cover": clean_cover,
     "before_after": before_after, "big_number": big_number, "point_at": point_at, "episode": episode,
@@ -234,6 +250,7 @@ html,body{width:var(--w);height:var(--h);overflow:hidden;background:var(--bg)}
 img{display:block}
 .frame{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .frame.blur{filter:blur(calc(var(--u)*1.4)) brightness(.62) saturate(1.15);transform:scale(1.08)}
+.frame.whole{object-fit:contain;object-position:calc(100% - var(--sr)) center;filter:drop-shadow(0 calc(var(--u)*1) calc(var(--u)*3) rgba(0,0,0,.55))}
 .tint{position:absolute;inset:0;background:var(--bg);opacity:.32}
 .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.28) 0%,rgba(0,0,0,0) 30%,rgba(0,0,0,0) 62%,rgba(0,0,0,.42) 100%)}
 .flat{position:absolute;inset:0;background:radial-gradient(circle at 70% 40%,color-mix(in srgb,var(--primary) 38%,var(--bg)) 0%,var(--bg) 70%)}
@@ -338,6 +355,10 @@ img{display:block}
 .s-tall.l-episode .words .in,.s-square.l-episode .words .in{text-align:center}
 .s-tall.l-episode .ep,.s-square.l-episode .ep{right:auto;left:50%;transform:translateX(-50%);top:auto;bottom:calc(var(--sb) + 28%)}
 .s-tall.l-episode .logo,.s-square.l-episode .logo{left:50%;transform:translateX(-50%)}
+
+/* a tall frame shown whole on the right of a wide picture: words keep left of it */
+.frame-whole.l-headline_bar .bar,.frame-whole.l-episode .words{right:38%}
+.frame-whole.l-episode .ep{right:38%}
 """
 
 # Sizes each .fit box's words as large as fit, between data-max and data-min (in --u).
