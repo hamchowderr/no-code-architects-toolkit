@@ -36,7 +36,7 @@ import subprocess
 from services.v1.video.cutout import CutoutError, cut_still
 from services.v1.video.motion import find_browser
 
-from .layouts import LAYOUTS, NEEDS_CUTOUT, NEEDS_WORDS, page_html, split_number
+from .layouts import LAYOUTS, NEEDS_CUTOUT, NEEDS_WORDS, is_tall, page_html, split_number
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +174,7 @@ def make_thumbnails(frame_path, work_dir, layout, platforms, words="", brand=Non
 
     if after_path:
         shutil.copy(after_path, os.path.join(work_dir, "after.jpg"))
-    extra = {}
+    extra = {"frame_tall": is_tall(*frame_size(frame_path))}
     if episode and EPISODE.match(str(episode)):
         extra["episode"] = str(episode)
     if point:
@@ -249,6 +249,17 @@ BOXES_JS = """() => {
   if (logo) out.logo = share(logo.getBoundingClientRect());
   return out;
 }"""
+
+
+def frame_size(path):
+    """A still's width and height."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+         "-of", "csv=p=0", path],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    width, height = out.split(",")[:2]
+    return int(width), int(height)
 
 
 def _to_jpeg(png_path, jpg_path):

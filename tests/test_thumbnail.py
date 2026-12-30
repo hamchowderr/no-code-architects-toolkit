@@ -226,6 +226,37 @@ def test_headline_bar_is_drawn_at_each_platform_size_in_the_brand_colour(still, 
 
 
 @needs_browser
+@pytest.mark.parametrize("layout", ["clean_cover", "headline_bar", "episode"])
+def test_a_vertical_frame_is_shown_whole_on_a_wide_thumbnail(tmp_path, layout):
+    # A frame of a vertical clip: red at the very top (the top of the head), blue at the
+    # very bottom (the chin), grey between. Cropped to fill a wide picture, both are lost.
+    tall = str(tmp_path / "tall.png")
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=360x640", "-frames:v", "1", "-vf",
+         "drawbox=x=0:y=0:w=360:h=40:color=red:t=fill,drawbox=x=0:y=600:w=360:h=40:color=blue:t=fill", tall],
+        check=True,
+    )
+    made = thumbnail.make_thumbnails(
+        tall, str(tmp_path / "out"), layout, ["youtube", "youtube_shorts"], words="Whole face", episode="EP 8",
+    )
+    wide, vertical = made
+    # The frame sits whole on the right; across the picture, its very top and bottom show.
+    across = [x / 20 for x in range(10, 20)]
+    tops = [pixel(wide["jpg"], x, 0.02) for x in across]
+    bottoms = [pixel(wide["jpg"], x, 0.97) for x in across]
+    assert any(r > 50 and r > b * 2 for r, _, b in tops), tops  # red: the top of the head
+    assert any(b > 50 and b > r * 2 for r, _, b in bottoms), bottoms  # blue, under the shade: the chin
+    # The words keep to the left of the frame.
+    assert wide["boxes"]["words"]["x"] + wide["boxes"]["words"]["width"] < 0.66
+    # A tall thumbnail still fills its whole picture with the frame.
+    assert close(pixel(vertical["jpg"], 0.02, 0.5), (0x80, 0x80, 0x80), tolerance=40)
+
+
+def test_only_portrait_pictures_count_as_tall():
+    assert layouts.is_tall(1080, 1920) and not layouts.is_tall(1920, 1080) and not layouts.is_tall(1080, 1080)
+
+
+@needs_browser
 @pytest.mark.parametrize("layout", sorted(layouts.LAYOUTS))
 def test_words_and_logo_stay_inside_every_platforms_safe_area(still, tmp_path, layout):
     logo = tmp_path / "logo.svg"
